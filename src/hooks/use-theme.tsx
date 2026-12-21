@@ -15,7 +15,6 @@ import {
   MODE_STORAGE_KEY,
   STORAGE_KEY,
   isMode,
-  isThemeId,
   type Mode,
   type ThemeId,
 } from "@/lib/themes";
@@ -47,22 +46,6 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-function readInitialTheme(): ThemeId {
-  if (typeof window === "undefined") return DEFAULT_THEME;
-  // Whatever the boot script applied is the truth. Fall back to
-  // localStorage / default if for some reason the attribute is missing
-  // (e.g. someone bypassed the boot script in a custom layout).
-  const fromAttr = document.documentElement.dataset.theme;
-  if (isThemeId(fromAttr)) return fromAttr;
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (isThemeId(stored)) return stored;
-  } catch {
-    // localStorage can throw in private-browsing / sandboxed contexts.
-  }
-  return DEFAULT_THEME;
-}
-
 function readInitialMode(): Mode {
   if (typeof window === "undefined") return DEFAULT_MODE;
   const fromAttr = document.documentElement.dataset.mode;
@@ -77,19 +60,17 @@ function readInitialMode(): Mode {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeId>(readInitialTheme);
+  const [theme] = useState<ThemeId>(DEFAULT_THEME);
   const [mode, setModeState] = useState<Mode>(readInitialMode);
 
-  const setTheme = useCallback((next: ThemeId) => {
-    setThemeState(next);
+  const setTheme = useCallback(() => {
     if (typeof document !== "undefined") {
-      document.documentElement.dataset.theme = next;
+      document.documentElement.dataset.theme = DEFAULT_THEME;
     }
     try {
-      localStorage.setItem(STORAGE_KEY, next);
+      localStorage.setItem(STORAGE_KEY, DEFAULT_THEME);
     } catch {
-      // Same private-browsing edge case as above; the in-memory state
-      // still updates so the current tab works for the session.
+      // Same private-browsing edge case as above.
     }
   }, []);
 
@@ -109,15 +90,23 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setMode(mode === "dark" ? "light" : "dark");
   }, [mode, setMode]);
 
+  // Keep the locked emerald palette even if an older session wrote
+  // another accent into localStorage.
+  useEffect(() => {
+    document.documentElement.dataset.theme = DEFAULT_THEME;
+    try {
+      localStorage.setItem(STORAGE_KEY, DEFAULT_THEME);
+    } catch {
+      // Private browsing can block storage; the attribute still applies.
+    }
+  }, []);
+
   // Sync from other tabs — change theme or mode in tab A, tab B
   // catches up without a refresh.
   useEffect(() => {
     function onStorage(e: StorageEvent) {
       if (e.key === STORAGE_KEY) {
-        if (isThemeId(e.newValue) && e.newValue !== theme) {
-          setThemeState(e.newValue);
-          document.documentElement.dataset.theme = e.newValue;
-        }
+        document.documentElement.dataset.theme = DEFAULT_THEME;
         return;
       }
       if (e.key === MODE_STORAGE_KEY) {

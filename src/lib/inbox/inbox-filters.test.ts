@@ -27,6 +27,7 @@ describe("parseInboxFilter", () => {
   it("accepts every known filter and falls back to all", () => {
     expect(parseInboxFilter("waiting")).toBe("waiting");
     expect(parseInboxFilter("expiring")).toBe("expiring");
+    expect(parseInboxFilter("failed")).toBe("failed");
     expect(parseInboxFilter("bogus")).toBe("all");
     expect(parseInboxFilter(null)).toBe("all");
   });
@@ -85,6 +86,12 @@ describe("applyInboxFilter", () => {
     expect(applyInboxFilter(list, "unread", NOW).map((c) => c.id)).toEqual(["unread"]);
     expect(applyInboxFilter(list, "pending", NOW).map((c) => c.id)).toEqual(["pending"]);
     expect(applyInboxFilter(list, "all", NOW)).toBe(list);
+  });
+
+  it("lists conversations with recent failed outbound messages", () => {
+    expect(
+      applyInboxFilter(list, "failed", NOW, new Set(["pending"])).map((c) => c.id),
+    ).toEqual(["pending"]);
   });
 
   it("does not reorder the caller's array", () => {

@@ -12,7 +12,6 @@ import {
   MODE_STORAGE_KEY,
   MODES,
   STORAGE_KEY,
-  THEME_IDS,
 } from "@/lib/themes";
 
 const inter = Inter({
@@ -68,9 +67,10 @@ const THEME_BOOT_SCRIPT = `
   try {
     var THEME_KEY = ${JSON.stringify(STORAGE_KEY)};
     var THEME_DEFAULT = ${JSON.stringify(DEFAULT_THEME)};
-    var THEMES = ${JSON.stringify(THEME_IDS)};
-    var savedTheme = localStorage.getItem(THEME_KEY);
-    d.dataset.theme = THEMES.indexOf(savedTheme) !== -1 ? savedTheme : THEME_DEFAULT;
+    // Accent selection was removed. Always paint the WACRM emerald
+    // palette, including for devices that previously saved another theme.
+    d.dataset.theme = THEME_DEFAULT;
+    try { localStorage.setItem(THEME_KEY, THEME_DEFAULT); } catch (_e2) {}
 
     var MODE_KEY = ${JSON.stringify(MODE_STORAGE_KEY)};
     var MODE_DEFAULT = ${JSON.stringify(DEFAULT_MODE)};

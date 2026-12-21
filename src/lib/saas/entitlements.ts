@@ -56,7 +56,8 @@ function parseLimits(raw: unknown): PlanLimits {
   const obj = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const num = (key: keyof PlanLimits, fallback: number) => {
     const v = obj[key];
-    return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : fallback;
+    if (typeof v === "number" && Number.isFinite(v) && (v >= 0 || v === -1)) return v;
+    return fallback;
   };
   return {
     operators: num("operators", DEFAULT_LIMITS.operators),
@@ -215,6 +216,9 @@ async function checkMetric(
 
     const limit = ent.limits[metric];
     const current = usage[metric];
+    if (limit === -1 || limit >= Number.MAX_SAFE_INTEGER) {
+      return { allowed: true };
+    }
     if (current >= limit) {
       return {
         allowed: false,

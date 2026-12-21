@@ -9,9 +9,12 @@ import {
   RefreshCw,
   AlertCircle,
   X,
-  Pencil,
-  RotateCcw,
   Upload,
+  MoreHorizontal,
+  Copy,
+  LayoutGrid,
+  List,
+  Search,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -30,10 +33,15 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Badge } from '@/components/ui/badge';
 import { useTranslations } from 'next-intl';
 import { Card, CardContent } from '@/components/ui/card';
 import { SettingsPanelHead } from './settings-panel-head';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
   Dialog,
   DialogContent,
@@ -63,12 +71,6 @@ import {
 const CATEGORIES = ['Marketing', 'Utility', 'Authentication'] as const;
 type HeaderFormat = 'none' | 'text' | 'image' | 'video' | 'document';
 const HEADER_FORMATS: HeaderFormat[] = ['none', 'text', 'image', 'video', 'document'];
-
-const categoryColors: Record<string, string> = {
-  Marketing: 'bg-purple-600/20 text-purple-400 border-purple-600/30',
-  Utility: 'bg-blue-600/20 text-blue-400 border-blue-600/30',
-  Authentication: 'bg-amber-600/20 text-amber-400 border-amber-600/30',
-};
 
 interface TemplateFormData {
   name: string;
@@ -158,6 +160,10 @@ export function TemplateManager() {
   // doesn't take the template off Meta as well as locally.
   const [templateToDelete, setTemplateToDelete] =
     useState<MessageTemplate | null>(null);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'approved' | 'pending' | 'rejected'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | MessageTemplate['category']>('all');
+  const [view, setView] = useState<'grid' | 'list'>('grid');
   // Header-media upload (image #230; video/document #562). Uploads to the
   // account-scoped chat-media bucket and stores the URL in
   // header_media_url; the submit route turns that into a Meta
@@ -262,6 +268,32 @@ export function TemplateManager() {
   function openCreate() {
     setEditingId(null);
     setForm(emptyForm);
+    setDialogOpen(true);
+  }
+
+  function openDuplicate(template: MessageTemplate) {
+    const base = template.name.replace(/_copy\d*$/i, '').slice(0, 480);
+    let candidate = `${base}_copy`;
+    const taken = new Set(templates.map((row) => row.name));
+    let n = 2;
+    while (taken.has(candidate)) {
+      candidate = `${base}_copy${n}`;
+      n += 1;
+    }
+    setEditingId(null);
+    setForm({
+      name: candidate,
+      category: template.category,
+      language: template.language || 'en_US',
+      header_format: (template.header_type ?? 'none') as HeaderFormat,
+      header_content: template.header_content ?? '',
+      header_media_url: template.header_media_url ?? '',
+      header_sample: template.sample_values?.header?.[0] ?? '',
+      body_text: template.body_text,
+      body_samples: template.sample_values?.body ?? [],
+      footer_text: template.footer_text ?? '',
+      buttons: template.buttons ?? [],
+    });
     setDialogOpen(true);
   }
 
@@ -455,6 +487,37 @@ export function TemplateManager() {
     }));
   }
 
+  const visibleTemplates = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return templates.filter((template) => {
+      const status = template.status || 'DRAFT';
+      if (statusFilter === 'approved' && status !== 'APPROVED') return false;
+      if (
+        statusFilter === 'pending' &&
+        status !== 'PENDING' &&
+        status !== 'DRAFT' &&
+        status !== 'IN_APPEAL'
+      ) {
+        return false;
+      }
+      if (
+        statusFilter === 'rejected' &&
+        status !== 'REJECTED' &&
+        status !== 'PAUSED' &&
+        status !== 'DISABLED' &&
+        status !== 'PENDING_DELETION'
+      ) {
+        return false;
+      }
+      if (categoryFilter !== 'all' && template.category !== categoryFilter) return false;
+      if (!q) return true;
+      return (
+        template.name.toLowerCase().includes(q) ||
+        template.body_text.toLowerCase().includes(q)
+      );
+    });
+  }, [templates, search, statusFilter, categoryFilter]);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -543,6 +606,63 @@ export function TemplateManager() {
         }
       />
 
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t('searchPlaceholder')}
+            aria-label={t('searchPlaceholder')}
+            className="h-9 pl-8"
+          />
+        </div>
+        <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as typeof statusFilter)}>
+          <SelectTrigger className="h-9 w-full sm:w-40" aria-label={t('statusFilter')}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t('filterAll')}</SelectItem>
+            <SelectItem value="approved">{t('filterApproved')}</SelectItem>
+            <SelectItem value="pending">{t('filterPending')}</SelectItem>
+            <SelectItem value="rejected">{t('filterRejected')}</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={categoryFilter} onValueChange={(v) => setCategoryFilter(v as typeof categoryFilter)}>
+          <SelectTrigger className="h-9 w-full sm:w-44" aria-label={t('categoryFilter')}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t('filterAll')}</SelectItem>
+            <SelectItem value="Marketing">{categoryLabel('Marketing')}</SelectItem>
+            <SelectItem value="Utility">{categoryLabel('Utility')}</SelectItem>
+            <SelectItem value="Authentication">{categoryLabel('Authentication')}</SelectItem>
+          </SelectContent>
+        </Select>
+        <div className="flex items-center gap-1 sm:ml-auto" role="group" aria-label={t('viewToggle')}>
+          <Button
+            type="button"
+            variant={view === 'grid' ? 'secondary' : 'ghost'}
+            size="icon"
+            aria-pressed={view === 'grid'}
+            aria-label={t('gridView')}
+            onClick={() => setView('grid')}
+          >
+            <LayoutGrid className="size-4" />
+          </Button>
+          <Button
+            type="button"
+            variant={view === 'list' ? 'secondary' : 'ghost'}
+            size="icon"
+            aria-pressed={view === 'list'}
+            aria-label={t('listView')}
+            onClick={() => setView('list')}
+          >
+            <List className="size-4" />
+          </Button>
+        </div>
+      </div>
+
       {templates.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12 text-center">
@@ -552,117 +672,66 @@ export function TemplateManager() {
             </p>
           </CardContent>
         </Card>
+      ) : visibleTemplates.length === 0 ? (
+        <Card>
+          <CardContent className="py-10 text-center text-sm text-muted-foreground">
+            {t('noMatches')}
+          </CardContent>
+        </Card>
+      ) : view === 'grid' ? (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {visibleTemplates.map((template) => (
+            <TemplateCard
+              key={template.id}
+              template={template}
+              categoryLabel={categoryLabel}
+              deleting={deletingId === template.id}
+              onEdit={() => openEdit(template)}
+              onDuplicate={() => openDuplicate(template)}
+              onDelete={() => setTemplateToDelete(template)}
+              t={t}
+            />
+          ))}
+        </div>
       ) : (
-        <div className="grid gap-3 xl:grid-cols-2">
-          {templates.map((template) => {
-            const statusKey = template.status || 'DRAFT';
-            const status = templateStatusConfig[statusKey];
-            return (
-              <Card key={template.id}>
-                <CardContent className="flex items-start justify-between pt-4">
-                  <div className="space-y-2 min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="font-medium text-foreground">{template.name}</h3>
-                      <Badge
-                        className={`text-xs border ${categoryColors[template.category] || ''}`}
-                      >
-                        {categoryLabel(template.category)}
-                      </Badge>
-                      <Badge className={`text-xs border ${status.classes}`}>
-                        {status.label}
-                      </Badge>
-                      {template.language && (
-                        <span className="text-xs text-muted-foreground uppercase">
-                          {template.language}
-                        </span>
-                      )}
-                      {template.quality_score && (
-                        <span
-                          className={`text-[10px] uppercase font-medium ${
-                            template.quality_score === 'GREEN'
-                              ? 'text-emerald-400'
-                              : template.quality_score === 'YELLOW'
-                                ? 'text-yellow-400'
-                                : 'text-red-400'
-                          }`}
-                          title={t('qualityScoreTitle')}
-                        >
-                          {template.quality_score}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-sm text-muted-foreground line-clamp-2">
-                      {template.body_text}
-                    </p>
-                    {template.footer_text && (
-                      <p className="text-xs text-muted-foreground italic">
-                        {template.footer_text}
-                      </p>
-                    )}
-                    {(template.rejection_reason || template.submission_error) && (
-                      <div className="flex items-start gap-1.5 text-xs text-red-400 bg-red-950/20 border border-red-900/40 rounded px-2 py-1.5">
-                        <AlertCircle className="size-3.5 mt-0.5 shrink-0" />
-                        <span>
-                          {template.rejection_reason || template.submission_error}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0 ml-2">
-                    {statusKey === 'APPROVED' && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => openEdit(template)}
-                        title={t('editTitle')}
-                        aria-label={t('editLabel')}
-                        className="text-muted-foreground hover:text-primary hover:bg-primary/10 h-8 px-2"
-                      >
-                        <Pencil className="size-3.5" />
-                        {t('edit')}
-                      </Button>
-                    )}
-                    {(statusKey === 'REJECTED' || statusKey === 'PAUSED') && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => openEdit(template)}
-                        title={t('resubmitTitle')}
-                        aria-label={t('resubmitLabel')}
-                        className="text-muted-foreground hover:text-primary hover:bg-primary/10 h-8 px-2"
-                      >
-                        <RotateCcw className="size-3.5" />
-                        {t('resubmit')}
-                      </Button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => setTemplateToDelete(template)}
-                      disabled={deletingId === template.id}
-                      aria-label={
-                        template.meta_template_id
-                          ? t('deleteMetaLocallyAria')
-                          : t('deleteLocallyAria')
-                      }
-                      title={
-                        template.meta_template_id
-                          ? t('deleteMetaLocallyTitle')
-                          : t('deleteLocallyTitle')
-                      }
-                      className="text-muted-foreground hover:text-red-400 hover:bg-red-950/30 h-8 w-8"
-                    >
-                      {deletingId === template.id ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : (
-                        <Trash2 className="size-4" />
-                      )}
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
+        <div className="overflow-x-auto rounded-xl border border-border bg-white">
+          <table className="w-full min-w-[720px] text-left text-sm">
+            <thead className="border-b border-border bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
+              <tr>
+                <th className="px-4 py-3 font-medium">{t('colName')}</th>
+                <th className="px-4 py-3 font-medium">{t('colStatus')}</th>
+                <th className="px-4 py-3 font-medium">{t('colCategory')}</th>
+                <th className="px-4 py-3 font-medium">{t('colLanguage')}</th>
+                <th className="px-4 py-3 font-medium">{t('colPreview')}</th>
+                <th className="px-4 py-3 font-medium">{t('colSynced')}</th>
+                <th className="px-4 py-3 font-medium"><span className="sr-only">{t('colActions')}</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleTemplates.map((template) => (
+                <tr key={template.id} className="border-b border-border last:border-0">
+                  <td className="px-4 py-3 font-semibold text-foreground">{template.name}</td>
+                  <td className="px-4 py-3"><StatusPill status={template.status || 'DRAFT'} /></td>
+                  <td className="px-4 py-3"><CategoryPill category={template.category} label={categoryLabel(template.category)} /></td>
+                  <td className="px-4 py-3"><LanguagePill language={template.language} /></td>
+                  <td className="max-w-xs px-4 py-3 text-muted-foreground">
+                    <p className="line-clamp-2"><HighlightedBody text={template.body_text} /></p>
+                  </td>
+                  <td className="px-4 py-3 text-xs text-muted-foreground">{syncLabel(template, t)}</td>
+                  <td className="px-4 py-3 text-right">
+                    <TemplateMenu
+                      template={template}
+                      deleting={deletingId === template.id}
+                      onEdit={() => openEdit(template)}
+                      onDuplicate={() => openDuplicate(template)}
+                      onDelete={() => setTemplateToDelete(template)}
+                      t={t}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
 
@@ -1170,5 +1239,189 @@ export function TemplateManager() {
         </DialogContent>
       </Dialog>
     </section>
+  );
+}
+
+type TemplateCopy = ReturnType<typeof useTranslations>;
+
+function canEditTemplate(status: string) {
+  return status === 'APPROVED' || status === 'REJECTED' || status === 'PAUSED';
+}
+
+function languageCode(language?: string) {
+  if (!language) return '—';
+  return language.split(/[_-]/)[0]?.toUpperCase() || language.toUpperCase();
+}
+
+function syncLabel(template: MessageTemplate, t: TemplateCopy) {
+  const at = template.last_submitted_at || template.updated_at || template.created_at;
+  if (!at) return t('syncedUnknown');
+  const then = new Date(at).getTime();
+  if (Number.isNaN(then)) return t('syncedUnknown');
+  const diffMin = Math.max(0, Math.round((Date.now() - then) / 60000));
+  const prefix = template.last_submitted_at ? 'synced' : 'updated';
+  if (prefix === 'synced') {
+    if (diffMin < 1) return t('syncedJustNow');
+    if (diffMin < 60) return t('syncedMinutes', { count: diffMin });
+    const hours = Math.floor(diffMin / 60);
+    if (hours < 24) return t('syncedHours', { count: hours });
+    return t('syncedDays', { count: Math.floor(hours / 24) });
+  }
+  if (diffMin < 1) return t('updatedJustNow');
+  if (diffMin < 60) return t('updatedMinutes', { count: diffMin });
+  const hours = Math.floor(diffMin / 60);
+  if (hours < 24) return t('updatedHours', { count: hours });
+  return t('updatedDays', { count: Math.floor(hours / 24) });
+}
+
+function HighlightedBody({ text }: { text: string }) {
+  const parts = text.split(/(\{\{\d+\}\})/g);
+  return (
+    <>
+      {parts.map((part, i) =>
+        /^\{\{\d+\}\}$/.test(part) ? (
+          <mark
+            key={`${part}-${i}`}
+            className="rounded bg-emerald-50 px-0.5 font-medium text-emerald-800"
+          >
+            {part}
+          </mark>
+        ) : (
+          <span key={`${i}-text`}>{part}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+function StatusPill({ status }: { status: string }) {
+  const config = templateStatusConfig[status as keyof typeof templateStatusConfig];
+  const tone =
+    status === 'APPROVED'
+      ? 'bg-emerald-50 text-emerald-700'
+      : status === 'REJECTED' || status === 'DISABLED'
+        ? 'bg-red-50 text-red-700'
+        : status === 'PENDING' || status === 'DRAFT' || status === 'IN_APPEAL'
+          ? 'bg-amber-50 text-amber-800'
+          : 'bg-slate-100 text-slate-600';
+  return (
+    <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${tone}`}>
+      {config?.label ?? status}
+    </span>
+  );
+}
+
+function CategoryPill({ category, label }: { category: string; label: string }) {
+  const tone =
+    category === 'Marketing'
+      ? 'bg-purple-50 text-purple-700'
+      : category === 'Utility'
+        ? 'bg-blue-50 text-blue-700'
+        : 'bg-slate-100 text-slate-700';
+  return (
+    <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${tone}`}>
+      {label}
+    </span>
+  );
+}
+
+function LanguagePill({ language }: { language?: string }) {
+  return (
+    <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+      {languageCode(language)}
+    </span>
+  );
+}
+
+function TemplateMenu({
+  template,
+  deleting,
+  onEdit,
+  onDuplicate,
+  onDelete,
+  t,
+}: {
+  template: MessageTemplate;
+  deleting: boolean;
+  onEdit: () => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+  t: TemplateCopy;
+}) {
+  const status = template.status || 'DRAFT';
+  const editable = canEditTemplate(status);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={t('menuLabel', { name: template.name })}
+        className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+      >
+        {deleting ? <Loader2 className="size-4 animate-spin" /> : <MoreHorizontal className="size-4" />}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem disabled={!editable} onClick={onEdit}>
+          {status === 'REJECTED' || status === 'PAUSED' ? t('resubmit') : t('edit')}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={onDuplicate}>
+          <Copy className="size-3.5" />
+          {t('duplicate')}
+        </DropdownMenuItem>
+        <DropdownMenuItem variant="destructive" onClick={onDelete}>
+          <Trash2 className="size-3.5" />
+          {t('delete')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function TemplateCard({
+  template,
+  categoryLabel,
+  deleting,
+  onEdit,
+  onDuplicate,
+  onDelete,
+  t,
+}: {
+  template: MessageTemplate;
+  categoryLabel: (category: string) => string;
+  deleting: boolean;
+  onEdit: () => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+  t: TemplateCopy;
+}) {
+  return (
+    <article className="flex h-full flex-col rounded-xl border border-border bg-white p-4">
+      <div className="flex items-start justify-between gap-3">
+        <h3 className="min-w-0 truncate text-sm font-semibold text-foreground">{template.name}</h3>
+        <TemplateMenu
+          template={template}
+          deleting={deleting}
+          onEdit={onEdit}
+          onDuplicate={onDuplicate}
+          onDelete={onDelete}
+          t={t}
+        />
+      </div>
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        <StatusPill status={template.status || 'DRAFT'} />
+        <CategoryPill category={template.category} label={categoryLabel(template.category)} />
+        <LanguagePill language={template.language} />
+      </div>
+      <p className="mt-3 line-clamp-3 text-sm leading-6 text-muted-foreground">
+        <HighlightedBody text={template.body_text} />
+      </p>
+      {(template.rejection_reason || template.submission_error) && (
+        <div className="mt-3 flex items-start gap-1.5 rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-xs text-red-700">
+          <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+          <span>{template.rejection_reason || template.submission_error}</span>
+        </div>
+      )}
+      <div className="mt-auto border-t border-border pt-3 text-xs text-muted-foreground">
+        {syncLabel(template, t)}
+      </div>
+    </article>
   );
 }

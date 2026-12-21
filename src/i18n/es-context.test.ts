@@ -20,11 +20,10 @@ function translator(namespace: string): Translate {
 }
 
 describe('Spanish messages in their UI context', () => {
-  it('localizes theme names and mode labels', () => {
+  it('localizes mode labels', () => {
     const t = translator('Settings.appearance');
     expect(t('useMode', { mode: t('modes.light') })).toContain('claro');
     expect(t('useMode', { mode: t('modes.dark') })).toContain('oscuro');
-    expect(t('themes.cobalt.name')).toBe('Azul cobalto');
   });
 
   it('formats dates and elapsed durations in Spanish', () => {

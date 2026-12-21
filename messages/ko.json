@@ -354,7 +354,8 @@
       "noConversations": "대화를 찾을 수 없습니다",
       "noMessagesYet": "아직 메시지가 없습니다",
       "unknown": "알 수 없음",
-      "newMessage": "새 메시지"
+      "newMessage": "새 메시지",
+      "filterFailed": "실패한 메시지"
     },
     "messageThread": {
       "backToConversations": "대화 목록으로 돌아가기",
@@ -1662,7 +1663,7 @@
       "tagsAndFields": "태그 및 커스텀 필드",
       "tagsCount": "태그 {count}개",
       "fieldsCount": "커스텀 필드 {count}개",
-      "appearance": "{mode} 모드 · {theme} 색상",
+      "appearance": "{mode} 모드",
       "yourAccount": "내 계정",
       "loading": "불러오는 중…"
     },
@@ -1782,7 +1783,7 @@
     },
     "templates": {
       "title": "메시지 템플릿",
-      "description": "템플릿을 만들어 Meta에 승인을 요청하세요. 다른 곳에서 승인된 템플릿을 가져오려면 \"Meta에서 동기화\"를 사용하세요.",
+      "description": "템플릿을 만들고 Meta에 승인을 요청하세요. 다른 곳에서 승인된 템플릿을 가져오려면 Meta에서 동기화를 사용하세요.",
       "syncFromMeta": "Meta에서 동기화",
       "qualityScoreTitle": "Meta 품질 점수",
       "headerTextLabel": "헤더 텍스트",
@@ -1894,7 +1895,36 @@
         "Marketing": "마케팅",
         "Utility": "유틸리티",
         "Authentication": "인증"
-      }
+      },
+      "searchPlaceholder": "템플릿 검색...",
+      "statusFilter": "상태",
+      "categoryFilter": "카테고리",
+      "filterAll": "전체",
+      "filterApproved": "승인됨",
+      "filterPending": "대기 중",
+      "filterRejected": "거부됨",
+      "viewToggle": "템플릿 보기",
+      "gridView": "그리드 보기",
+      "listView": "목록 보기",
+      "noMatches": "이 필터와 일치하는 템플릿이 없습니다.",
+      "colName": "이름",
+      "colStatus": "상태",
+      "colCategory": "카테고리",
+      "colLanguage": "언어",
+      "colPreview": "미리보기",
+      "colSynced": "업데이트",
+      "colActions": "작업",
+      "menuLabel": "{name} 작업",
+      "duplicate": "복제",
+      "syncedUnknown": "동기화 시간을 확인할 수 없습니다",
+      "syncedJustNow": "방금 동기화됨",
+      "syncedMinutes": "{count}분 전에 동기화됨",
+      "syncedHours": "{count}시간 전에 동기화됨",
+      "syncedDays": "{count}일 전에 동기화됨",
+      "updatedJustNow": "방금 업데이트됨",
+      "updatedMinutes": "{count}분 전에 업데이트됨",
+      "updatedHours": "{count}시간 전에 업데이트됨",
+      "updatedDays": "{count}일 전에 업데이트됨"
     },
     "roles": {
       "admin": "관리자",
@@ -1941,7 +1971,7 @@
       "twoStepPin": "2단계 인증 PIN",
       "optional": "(선택)",
       "pinPlaceholder": "Meta WhatsApp 관리자에서 발급받은 6자리 PIN",
-      "pinHint": "프로덕션 번호의 수신 메시지를 연결하려면 필요합니다. Meta 비즈니스 관리자 → WhatsApp 계정 → 전화번호 → 2단계 인증에서 설정한 뒤 여기에 붙여넣으면 wacrm이 해당 번호를 구독할 수 있습니다 — 그렇지 않으면 Meta는 마지막으로 이 번호를 등록한 앱으로 수신 이벤트를 보냅니다(공유 WABA 하의 두 번째 번호에서 흔히 발생하는 증상입니다). Meta 테스트 번호는 PIN이 없고 이미 등록되어 있으므로 이 필드를 비워두세요. 비워두면 기존 등록도 그대로 유지됩니다.",
+      "pinHint": "프로덕션 번호만 해당: Meta Business Manager → WhatsApp 계정 → 전화번호 → 2단계 인증에서 이 PIN을 설정해야 WACRM이 수신 라우팅을 가져올 수 있습니다. 테스트 번호나 기존 등록의 경우 비워 두세요.",
       "webhookTitle": "웹훅 설정",
       "webhookDesc": "Meta 앱 대시보드의 웹훅 콜백으로 이 URL을 사용하세요.",
       "webhookUrl": "웹훅 콜백 URL",
@@ -2086,7 +2116,7 @@
     },
     "appearance": {
       "title": "화면 설정",
-      "description": "앱 전체에서 사용할 모드와 강조 색상을 설정합니다. 이 기기에 저장되며, 바로 적용되니 자유롭게 시도해보세요.",
+      "description": "이 기기에서 라이트 또는 다크 모드를 선택하세요. WACRM의 초록색과 흰색 디자인은 그대로 유지됩니다.",
       "mode": "모드",
       "colorMode": "색상 모드",
       "useMode": "{mode} 모드 사용",

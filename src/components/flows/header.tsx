@@ -117,6 +117,19 @@ export function EditorHeader() {
             <Trash2 className="h-3.5 w-3.5" />
             {t("delete")}
           </Button>
+          <Button
+            variant="outline"
+            onClick={() => void save()}
+            disabled={saving || activating}
+            size="sm"
+          >
+            {saving ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Save className="h-3.5 w-3.5" />
+            )}
+            Save as Draft
+          </Button>
           {state.status === "active" ? (
             <Button
               variant="outline"
@@ -133,30 +146,20 @@ export function EditorHeader() {
             </Button>
           ) : (
             <Button
-              variant="outline"
               size="sm"
               onClick={() => void setStatus("active")}
               disabled={activating || !canActivate}
-              title={
-                !canActivate ? t("fixIssues") : undefined
-              }
+              title={!canActivate ? t("fixIssues") : undefined}
+              className="bg-emerald-800 text-white hover:bg-emerald-900"
             >
               {activating ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <PlayCircle className="h-3.5 w-3.5" />
               )}
-              {t("activate")}
+              Save &amp; Activate
             </Button>
           )}
-          <Button onClick={() => void save()} disabled={saving} size="sm">
-            {saving ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Save className="h-3.5 w-3.5" />
-            )}
-            {t("save")}
-          </Button>
         </div>
       </div>
 
@@ -180,17 +183,15 @@ function StatusChip({ status }: { status: BuilderState["status"] }) {
   const t = useTranslations("Flows.list");
   const cfg = {
     draft: {
-      // Neutral, not amber — amber is reserved for the adjacent
-      // "Edited" dirty signal, so the two don't read as the same alert.
-      cls: "border-border bg-muted text-muted-foreground",
+      cls: "border-slate-200 bg-slate-100 text-slate-600",
       label: t("statusDraft"),
     },
     active: {
-      cls: "border-emerald-600/40 bg-emerald-500/10 text-emerald-300",
+      cls: "border-emerald-200 bg-emerald-50 text-emerald-700",
       label: t("statusActive"),
     },
     archived: {
-      cls: "border-border bg-muted/50 text-muted-foreground",
+      cls: "border-slate-200 bg-slate-50 text-slate-500",
       label: t("statusArchived"),
     },
   }[status];

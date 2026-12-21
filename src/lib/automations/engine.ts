@@ -11,6 +11,7 @@ import type {
   SendButtonsStepConfig,
   SendListStepConfig,
   SendTemplateStepConfig,
+  SendInternalNotificationStepConfig,
   SendWebhookStepConfig,
   TagStepConfig,
   UpdateContactFieldStepConfig,
@@ -771,7 +772,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
     case 'send_message': {
       const cfg = step.step_config as SendMessageStepConfig
       if (!args.contactId) throw new Error(tErr('needsContact', { step: 'send_message' }))
-      const text = interpolate(cfg.text, args)
+      const text = await interpolateWithContact(cfg.text, args)
       if (!text.trim()) throw new Error(tErr('emptyText'))
       const conversationId = await resolveConversationId(args)
       const { whatsapp_message_id } = await engineSendText({
@@ -993,6 +994,41 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       return 'deal created'
     }
 
+    case 'send_internal_notification': {
+      const cfg = step.step_config as SendInternalNotificationStepConfig
+      const body = await interpolateWithContact(
+        cfg.message?.trim() || `Automation "${args.automation.name}" triggered.`,
+        args,
+      )
+      const conversationId = args.context.conversation_id ?? null
+      const recipients: string[] = []
+      if (cfg.recipient_user_id) {
+        const { data: member } = await db
+          .from('profiles')
+          .select('user_id')
+          .eq('account_id', args.automation.account_id)
+          .eq('user_id', cfg.recipient_user_id)
+          .maybeSingle()
+        if (member?.user_id) recipients.push(member.user_id)
+      }
+      if (recipients.length === 0) {
+        recipients.push(args.automation.user_id)
+      }
+      const rows = recipients.map((uid) => ({
+        account_id: args.automation.account_id,
+        user_id: uid,
+        type: 'conversation_assigned' as const,
+        conversation_id: conversationId,
+        contact_id: args.contactId,
+        actor_user_id: null,
+        title: args.automation.name,
+        body,
+      }))
+      const { error: notifErr } = await db.from('notifications').insert(rows)
+      if (notifErr) throw new Error(notifErr.message)
+      return `notified ${rows.length} member(s)`
+    }
+
     case 'send_webhook': {
       const cfg = step.step_config as SendWebhookStepConfig
       if (!cfg.url) throw new Error(tErr('needsUrl'))
@@ -1204,13 +1240,41 @@ function waitMs(cfg: WaitStepConfig): number {
   return Math.max(1_000, cfg.amount * unitMs)
 }
 
-function interpolate(s: string, args: ExecuteArgs): string {
-  return s.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, key) => {
-    const [ns, prop] = String(key).split('.')
-    if (ns === 'message' && prop === 'text') return String(args.context.message_text ?? '')
-    if (ns === 'vars' && prop) return String(args.context.vars?.[prop] ?? '')
-    return ''
-  })
+function interpolate(
+  s: string,
+  args: ExecuteArgs,
+  contact?: { name?: string | null; phone?: string | null } | null,
+): string {
+  const contactName = contact?.name ?? ''
+  const contactPhone = contact?.phone ?? ''
+  return s
+    .replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, key) => {
+      const [ns, prop] = String(key).split('.')
+      if (ns === 'message' && prop === 'text') return String(args.context.message_text ?? '')
+      if (ns === 'vars' && prop) return String(args.context.vars?.[prop] ?? '')
+      if (ns === 'contact' && prop === 'name') return contactName
+      if (ns === 'contact' && prop === 'phone') return contactPhone
+      if (ns === 'name' && !prop) return contactName
+      if (ns === 'phone' && !prop) return contactPhone
+      return ''
+    })
+    .replace(/\{name\}/g, contactName)
+    .replace(/\{phone\}/g, contactPhone)
+}
+
+async function interpolateWithContact(s: string, args: ExecuteArgs): Promise<string> {
+  const needsContact =
+    /\{name\}|\{phone\}|\{\{\s*(contact\.(name|phone)|name|phone)\s*\}\}/.test(s)
+  if (!needsContact || !args.contactId) return interpolate(s, args, null)
+  const db = supabaseAdmin()
+  const { data } = await db
+    .from('contacts')
+    .select('name, phone')
+    .eq('id', args.contactId)
+    .eq('account_id', args.automation.account_id)
+    .maybeSingle()
+  const row = (data as { name?: string | null; phone?: string | null } | null) ?? null
+  return interpolate(s, args, row)
 }
 
 async function appendResults(

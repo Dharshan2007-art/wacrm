@@ -10,7 +10,6 @@ import { presenceLabel } from '@/lib/presence';
 import { buildHandoffSummary } from '@/lib/ai/handoff';
 import { notificationText } from '@/lib/notifications/notification-text';
 import { ModeToggle } from '@/components/layout/mode-toggle';
-import { AppearancePanel } from '@/components/settings/appearance-panel';
 
 const themeState = vi.hoisted(() => ({ mode: 'dark', theme: 'violet' }));
 vi.mock('@/hooks/use-theme', () => ({
@@ -109,21 +108,6 @@ describe('Portuguese messages in their UI context', () => {
       expect(html).toContain(`aria-label="Mudar para o modo ${target}"`);
     }
   );
-
-  it('renders localized theme names, descriptions and accessible mode labels', () => {
-    const html = renderToStaticMarkup(
-      <NextIntlClientProvider locale="pt" messages={messages} timeZone="UTC">
-        <AppearancePanel />
-      </NextIntlClientProvider>
-    );
-    expect(html).toContain('aria-label="Usar o modo claro"');
-    expect(html).toContain('aria-label="Usar o modo escuro"');
-    expect(html).toContain('Usar o tema Azul-cobalto');
-    expect(html).toContain(
-      'O padrão — transmite confiança com um toque descontraído.'
-    );
-    expect(html).not.toMatch(/Growth-coded|product-y|Use light|Use dark/);
-  });
 
   it('formats month names and durations in Brazilian Portuguese', () => {
     const locale = getDateLocale('pt');

@@ -354,7 +354,8 @@
       "noConversations": "No se encontraron conversaciones",
       "noMessagesYet": "Aún no hay mensajes",
       "unknown": "Desconocido",
-      "newMessage": "Nuevo mensaje"
+      "newMessage": "Nuevo mensaje",
+      "filterFailed": "Mensajes fallidos"
     },
     "messageThread": {
       "backToConversations": "Volver a las conversaciones",
@@ -1662,7 +1663,7 @@
       "tagsAndFields": "Etiquetas y campos personalizados",
       "tagsCount": "{count} {count, plural, =1 {etiqueta} other {etiquetas}}",
       "fieldsCount": "{count} {count, plural, =1 {campo personalizado} other {campos personalizados}}",
-      "appearance": "modo {mode} · acento {theme}",
+      "appearance": "modo {mode}",
       "yourAccount": "Tu cuenta",
       "loading": "Cargando…"
     },
@@ -1782,7 +1783,7 @@
     },
     "templates": {
       "title": "Plantillas de mensaje",
-      "description": "Crea plantillas y envíalas a Meta para su aprobación. Usa \"Sincronizar desde Meta\" para traer plantillas aprobadas en otro lugar.",
+      "description": "Cree plantillas y envíelas a Meta para su aprobación. Use Sincronizar desde Meta para traer plantillas aprobadas en otro lugar.",
       "syncFromMeta": "Sincronizar desde Meta",
       "qualityScoreTitle": "Puntuación de calidad de Meta",
       "headerTextLabel": "Texto del encabezado",
@@ -1894,7 +1895,36 @@
         "Marketing": "Marketing",
         "Utility": "Utilidad",
         "Authentication": "Autenticación"
-      }
+      },
+      "searchPlaceholder": "Buscar plantillas...",
+      "statusFilter": "Estado",
+      "categoryFilter": "Categoría",
+      "filterAll": "Todas",
+      "filterApproved": "Aprobada",
+      "filterPending": "Pendiente",
+      "filterRejected": "Rechazada",
+      "viewToggle": "Vista de plantillas",
+      "gridView": "Cuadrícula",
+      "listView": "Lista",
+      "noMatches": "Ninguna plantilla coincide con estos filtros.",
+      "colName": "Nombre",
+      "colStatus": "Estado",
+      "colCategory": "Categoría",
+      "colLanguage": "Idioma",
+      "colPreview": "Vista previa",
+      "colSynced": "Actualizado",
+      "colActions": "Acciones",
+      "menuLabel": "Acciones para {name}",
+      "duplicate": "Duplicar",
+      "syncedUnknown": "Hora de sincronización no disponible",
+      "syncedJustNow": "Sincronizada ahora",
+      "syncedMinutes": "Sincronizada hace {count} minutos",
+      "syncedHours": "Sincronizada hace {count} horas",
+      "syncedDays": "Sincronizada hace {count} días",
+      "updatedJustNow": "Actualizada ahora",
+      "updatedMinutes": "Actualizada hace {count} minutos",
+      "updatedHours": "Actualizada hace {count} horas",
+      "updatedDays": "Actualizada hace {count} días"
     },
     "roles": {
       "admin": "Administrador",
@@ -1941,7 +1971,7 @@
       "twoStepPin": "PIN de verificación en dos pasos",
       "optional": "(opcional)",
       "pinPlaceholder": "PIN de 6 dígitos del Administrador de WhatsApp de Meta",
-      "pinHint": "Solo se necesita para recibir mensajes entrantes en un número de producción. Configúralo en Meta Business Manager → Cuentas de WhatsApp → Números de teléfono → Verificación en dos pasos y pégalo aquí para que wacrm pueda suscribir el número; de lo contrario, Meta envía los eventos entrantes a la última app que reclamó el número (el síntoma que afecta a segundos números bajo una WABA compartida). Los números de prueba de Meta no tienen PIN y ya vienen registrados: déjalo en blanco para ellos. Dejarlo en blanco también mantiene intacto un registro existente.",
+      "pinHint": "Solo números de producción: configure este PIN en Meta Business Manager → Cuentas de WhatsApp → Números de teléfono → Verificación en dos pasos para que WACRM pueda reclamar el enrutamiento entrante. Déjelo en blanco para números de prueba o registros existentes.",
       "webhookTitle": "Configuración del webhook",
       "webhookDesc": "Usa esta URL como callback del webhook en el panel de la app de Meta.",
       "webhookUrl": "URL de callback del webhook",
@@ -2086,7 +2116,7 @@
     },
     "appearance": {
       "title": "Apariencia",
-      "description": "Define el modo y el color de acento que se usan en toda la app. Se guarda en este dispositivo; pruébalo, cambia al instante.",
+      "description": "Elija el modo claro u oscuro en este dispositivo. La apariencia verde y blanca de WACRM se mantiene.",
       "mode": "Modo",
       "colorMode": "Modo de color",
       "useMode": "Usar el modo {mode}",

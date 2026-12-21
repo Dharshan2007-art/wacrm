@@ -68,6 +68,7 @@ export function ConversationList({
     { label: t("filterWaiting"), value: "waiting" },
     { label: t("filterUnassigned"), value: "unassigned" },
     { label: t("filterExpiring"), value: "expiring" },
+    { label: t("filterFailed"), value: "failed" },
     { label: t("filterOpen"), value: "open" },
     { label: t("filterPending"), value: "pending" },
     { label: t("filterClosed"), value: "closed" },
@@ -88,6 +89,7 @@ export function ConversationList({
   const [tags, setTags] = useState<Tag[]>([]);
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [selectedCompany, setSelectedCompany] = useState<string | null>(null);
+  const [failedConversationIds, setFailedConversationIds] = useState<Set<string>>(new Set());
 
   // Keep the latest callback in a ref so the fetch effect below can
   // have a stable, empty-dep identity. Previously the fetch useCallback
@@ -142,6 +144,33 @@ export function ConversationList({
     // up on any events sent while the WS was disconnected or throttled.
   }, [resyncToken]);
 
+  useEffect(() => {
+    if (filter !== "failed") return;
+    const supabase = createClient();
+    let cancelled = false;
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    (async () => {
+      const { data, error } = await supabase
+        .from("messages")
+        .select("conversation_id")
+        .eq("status", "failed")
+        .neq("sender_type", "customer")
+        .gte("created_at", since);
+      if (cancelled) return;
+      if (error) {
+        console.error("Failed to load failed-message conversations:", error.message);
+        setFailedConversationIds(new Set());
+        return;
+      }
+      setFailedConversationIds(
+        new Set((data ?? []).map((row) => row.conversation_id as string).filter(Boolean)),
+      );
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [filter, resyncToken]);
+
   // Tag definitions for the filter picker — loaded once so labels/colours
   // stay stable regardless of which conversations happen to be loaded.
   useEffect(() => {
@@ -175,7 +204,7 @@ export function ConversationList({
   }, [tags]);
 
   const filtered = useMemo(() => {
-    let result = applyInboxFilter(conversations, filter, now);
+    let result = applyInboxFilter(conversations, filter, now, failedConversationIds);
 
     // Contact-based filters (tags via OR logic, exact company match).
     if (selectedTagIds.length > 0 || selectedCompany !== null) {
@@ -198,7 +227,7 @@ export function ConversationList({
     }
 
     return result;
-  }, [conversations, filter, now, search, selectedTagIds, selectedCompany]);
+  }, [conversations, filter, now, search, selectedTagIds, selectedCompany, failedConversationIds]);
 
   const toggleTag = useCallback((id: string) => {
     setSelectedTagIds((prev) =>

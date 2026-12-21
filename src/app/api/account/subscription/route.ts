@@ -34,6 +34,10 @@ export async function GET() {
           0,
           entitlements.limits.automations - usage.automations,
         ),
+        storage_mb: Math.max(
+          0,
+          entitlements.limits.storage_mb - usage.storage_mb,
+        ),
       },
     });
   } catch (err) {

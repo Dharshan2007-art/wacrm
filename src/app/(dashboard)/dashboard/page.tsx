@@ -1,35 +1,30 @@
 'use client'
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useTranslations } from 'next-intl'
 
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/hooks/use-auth'
 import { useRealtime } from '@/hooks/use-realtime'
-import { Button } from '@/components/ui/button'
 import { loadActivity } from '@/lib/dashboard/queries'
 import type { ActivityItem } from '@/lib/dashboard/types'
 import {
   browserTimeZone,
   loadOverview,
-  needsSetup,
   parseOverviewRange,
   type DashboardOverview,
   type OverviewRange,
 } from '@/lib/dashboard/overview'
-import { derivePresence } from '@/lib/presence'
-
-import { ActivityFeed } from '@/components/dashboard/activity-feed'
-import { AttentionRow } from '@/components/dashboard/attention-row'
-import { CampaignsCard } from '@/components/dashboard/campaigns-card'
-import { KpiRow } from '@/components/dashboard/kpi-row'
-import { MessageVolumeCard } from '@/components/dashboard/message-volume-card'
-import { OverviewHeader } from '@/components/dashboard/overview-header'
-import { PipelineCard } from '@/components/dashboard/pipeline-card'
-import { ReplyQueueCard } from '@/components/dashboard/reply-queue-card'
-import { SetupChecklist } from '@/components/dashboard/setup-checklist'
-import { TeamCard } from '@/components/dashboard/team-card'
+import {
+  DashboardError,
+  DashboardHeader,
+  InboxQueueCard,
+  MessageActivityCard,
+  PerformanceStrip,
+  QuickOverviewCard,
+  RecentActivityCard,
+  WhatsAppStatusCard,
+} from '@/components/dashboard/redesign-panels'
 
 const POLL_MS = 60_000
 const REALTIME_DEBOUNCE_MS = 2_000
@@ -43,17 +38,18 @@ export default function DashboardPage() {
 }
 
 function DashboardPageInner() {
-  const t = useTranslations('Dashboard.overview')
   const router = useRouter()
   const searchParams = useSearchParams()
   const range = parseOverviewRange(searchParams.get('range'))
-  const { defaultCurrency, profile } = useAuth()
+  const { defaultCurrency, accountId } = useAuth()
 
   const [overview, setOverview] = useState<DashboardOverview | null>(null)
   const [failed, setFailed] = useState(false)
   const [activity, setActivity] = useState<ActivityItem[] | null>(null)
   const [activityLoading, setActivityLoading] = useState(true)
-  const [now, setNow] = useState(() => Date.now())
+  const [activityError, setActivityError] = useState(false)
+  const [broadcastCount, setBroadcastCount] = useState<number | null>(null)
+  const [broadcastError, setBroadcastError] = useState(false)
   const requestRef = useRef(0)
   const debounceRef = useRef<number | null>(null)
 
@@ -64,7 +60,6 @@ function DashboardPageInner() {
         if (request !== requestRef.current) return
         setOverview(data)
         setFailed(false)
-        setNow(Date.now())
       })
       .catch((err) => {
         if (request !== requestRef.current) return
@@ -79,14 +74,41 @@ function DashboardPageInner() {
 
   useEffect(() => {
     loadActivity(createClient(), 50)
-      .then(setActivity)
-      .catch((err) => console.error('[dashboard] activity failed:', err))
+      .then((items) => {
+        setActivity(items)
+        setActivityError(false)
+      })
+      .catch((err) => {
+        console.error('[dashboard] activity failed:', err)
+        setActivityError(true)
+      })
       .finally(() => setActivityLoading(false))
   }, [])
 
   useEffect(() => {
+    if (!accountId) return
+    let cancelled = false
+    createClient()
+      .from('broadcasts')
+      .select('id', { count: 'exact', head: true })
+      .eq('account_id', accountId)
+      .then(({ count, error }) => {
+        if (cancelled) return
+        if (error) {
+          console.error('[dashboard] broadcast count failed:', error.message)
+          setBroadcastError(true)
+          return
+        }
+        setBroadcastError(false)
+        setBroadcastCount(count ?? 0)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [accountId])
+
+  useEffect(() => {
     const tick = window.setInterval(() => {
-      setNow(Date.now())
       if (document.visibilityState === 'visible') refresh(range)
     }, POLL_MS)
     return () => window.clearInterval(tick)
@@ -122,56 +144,35 @@ function DashboardPageInner() {
 
   const data = overview?.days === range ? overview : null
 
-  const onlineCount = useMemo(
-    () =>
-      (overview?.replies.team ?? []).filter(
-        (m) => derivePresence(m.presence ?? undefined, m.lastSeenAt, now) === 'online',
-      ).length,
-    [overview, now],
-  )
-
   if (failed && !data) {
-    return (
-      <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border py-16 text-center">
-        <p className="text-sm text-muted-foreground">{t('loadFailed')}</p>
-        <Button variant="outline" size="sm" onClick={() => refresh(range)}>
-          {t('retry')}
-        </Button>
-      </div>
-    )
+    return <DashboardError onRetry={() => refresh(range)} />
   }
 
   return (
-    <div className="space-y-4">
-      <OverviewHeader
-        data={data}
-        now={now}
-        name={profile?.full_name ?? null}
-        range={range}
-        onRangeChange={handleRangeChange}
-      />
+    <div className="space-y-6">
+      <DashboardHeader range={range} onRangeChange={handleRangeChange} />
 
-      {data && needsSetup(data.setup) ? (
-        <SetupChecklist setup={data.setup} />
-      ) : null}
-
-      <AttentionRow data={data} now={now} onlineCount={onlineCount} />
-      <KpiRow data={data} currency={defaultCurrency} />
-
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-        <MessageVolumeCard data={data} />
-        <ReplyQueueCard data={data} now={now} />
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
-        <PipelineCard data={data} currency={defaultCurrency} />
-        <TeamCard data={data} now={now} />
-        <div className="lg:col-span-2 2xl:col-span-1">
-          <CampaignsCard data={data} />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="space-y-6 lg:col-span-8">
+          <PerformanceStrip data={data} />
+          <MessageActivityCard data={data} />
+          <RecentActivityCard
+            items={activity}
+            loading={activityLoading}
+            error={activityError}
+          />
+        </div>
+        <div className="space-y-6 lg:col-span-4">
+          <WhatsAppStatusCard connected={data ? data.setup.whatsappConnected : null} />
+          <InboxQueueCard data={data} />
+          <QuickOverviewCard
+            data={data}
+            currency={defaultCurrency}
+            broadcastCount={broadcastCount}
+            broadcastError={broadcastError}
+          />
         </div>
       </div>
-
-      <ActivityFeed items={activity} loading={activityLoading} />
     </div>
   )
 }

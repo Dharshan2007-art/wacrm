@@ -156,6 +156,9 @@ function validateOne(step: StepLike, path: string, issues: ValidationIssue[]): v
         issues.push({ path: `${path}.url`, message: t('webhookUrlInvalid') })
       }
       break
+    case 'send_internal_notification':
+      // Optional custom message; falls back to the rule name at runtime.
+      break
     case 'close_conversation':
       // No config required.
       break

@@ -6,6 +6,7 @@ export const INBOX_FILTERS = [
   "waiting",
   "unassigned",
   "expiring",
+  "failed",
   "open",
   "pending",
   "closed",
@@ -42,6 +43,7 @@ export function applyInboxFilter(
   conversations: Conversation[],
   filter: InboxFilter,
   now: number,
+  failedConversationIds?: ReadonlySet<string>,
 ): Conversation[] {
   switch (filter) {
     case "all":
@@ -54,6 +56,8 @@ export function applyInboxFilter(
       return conversations.filter((c) => isWindowClosing(c, now)).sort(byOldestInbound);
     case "unassigned":
       return conversations.filter((c) => c.status === "open" && !c.assigned_agent_id);
+    case "failed":
+      return conversations.filter((c) => failedConversationIds?.has(c.id));
     default:
       return conversations.filter((c) => c.status === (filter as ConversationStatus));
   }

@@ -26,7 +26,7 @@ import {
 } from '@/components/ui/select';
 import { SettingsPanelHead } from './settings-panel-head';
 import { AiKnowledgeCard } from './ai-knowledge';
-import { AI_PROVIDER_DEFAULT_MODEL } from '@/lib/ai/defaults';
+import { AI_PROVIDER_DEFAULT_MODEL, GEMINI_MODEL_OPTIONS } from '@/lib/ai/defaults';
 import type { AiProvider } from '@/lib/ai/types';
 import type { AccountMember } from '@/types';
 import { fetchAccountMembers, memberLabel } from '@/lib/account/members';
@@ -42,11 +42,13 @@ const HANDOFF_QUEUE = '__queue__';
 const PROVIDER_LABEL: Record<Exclude<AiProvider, 'openai_compatible'>, string> = {
   openai: 'OpenAI',
   anthropic: 'Anthropic (Claude)',
+  gemini: 'Google Gemini',
 };
 
 const KEY_PLACEHOLDER: Record<AiProvider, string> = {
   openai: 'sk-...',
   anthropic: 'sk-ant-...',
+  gemini: 'AIza...',
   openai_compatible: 'your-api-key',
 };
 
@@ -135,6 +137,7 @@ export function AiConfig() {
     const isDefaultModel =
       model === AI_PROVIDER_DEFAULT_MODEL.openai ||
       model === AI_PROVIDER_DEFAULT_MODEL.anthropic ||
+      model === AI_PROVIDER_DEFAULT_MODEL.gemini ||
       model === AI_PROVIDER_DEFAULT_MODEL.openai_compatible ||
       model.trim() === '';
     if (isDefaultModel) setModel(next === 'openai_compatible' ? '' : AI_PROVIDER_DEFAULT_MODEL[next]);
@@ -249,9 +252,8 @@ export function AiConfig() {
 
   if (loading || profileLoading) {
     return (
-      <div className="flex items-center justify-center py-16 text-muted-foreground">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin" /> {t('loadFailed')} {/* Re-using label or a global one, wait, loading is better. Let's use useTranslations from overview or just hardcode Loading... actually I should add loading to aiConfig */}
-        {/* Wait, I didn't add loading to aiConfig. I'll just use loading. */}
+      <div className="flex items-center justify-center py-16 text-sm text-muted-foreground">
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading AI settings...
       </div>
     );
   }
@@ -261,24 +263,24 @@ export function AiConfig() {
   return (
     <div>
       <SettingsPanelHead
-        title={t('title')}
-        description={t('description')}
+        title="AI Assistant"
+        description="Configure your provider, behaviour, and knowledge base."
       />
 
       {!canEdit && (
         <p className="mb-4 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-          {t('adminOnlyConfig')}
+          Only admins can edit AI settings.
         </p>
       )}
 
-      <div className="space-y-6">
+      <div className="space-y-5">
         <Card>
-          <CardHeader>
+          <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-base">
-              <Sparkles className="h-4 w-4 text-primary" /> {t('providerAndKey')}
+              <Sparkles className="h-4 w-4 text-primary" /> Provider &amp; Key
             </CardTitle>
             <CardDescription>
-              {t('encryptionNotice')}
+              Keys are encrypted at rest and never exposed after saving.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -290,13 +292,16 @@ export function AiConfig() {
                   onValueChange={(v) => handleProviderChange(v as AiProvider)}
                   disabled={disabled}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="openai">{PROVIDER_LABEL.openai}</SelectItem>
                     <SelectItem value="anthropic">
                       {PROVIDER_LABEL.anthropic}
+                    </SelectItem>
+                    <SelectItem value="gemini">
+                      {PROVIDER_LABEL.gemini}
                     </SelectItem>
                     <SelectItem value="openai_compatible">
                       {t('providerOpenAiCompatible')}
@@ -314,6 +319,25 @@ export function AiConfig() {
                   placeholder={AI_PROVIDER_DEFAULT_MODEL[provider]}
                   disabled={disabled}
                 />
+                {provider === 'gemini' && (
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {GEMINI_MODEL_OPTIONS.map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => setModel(opt)}
+                        className={
+                          model === opt
+                            ? 'rounded-full border border-emerald-500 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700'
+                            : 'rounded-full border border-border bg-muted/40 px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted'
+                        }
+                      >
+                        {opt}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {provider === 'openai_compatible' && (
@@ -408,41 +432,39 @@ export function AiConfig() {
                 autoComplete="off"
               />
               <p className="text-xs text-muted-foreground">
-                {t('embeddingsHint', {
-                  sameKeyText: provider === 'openai' ? t('sameKeyText') : '',
-                })}
+                Optional OpenAI key for semantic search. Leave blank to use keyword search.
               </p>
             </div>
           </CardContent>
         </Card>
 
         <Card>
-          <CardHeader>
-            <CardTitle className="text-base">{t('behaviour')}</CardTitle>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Behaviour</CardTitle>
             <CardDescription>
-              {t('behaviourDesc')}
+              Instructions, auto-reply limits, and human handoff.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="ai-prompt">{t('businessContext')}</Label>
+              <Label htmlFor="ai-prompt">Business context</Label>
               <Textarea
                 id="ai-prompt"
                 value={systemPrompt}
                 onChange={(e) => setSystemPrompt(e.target.value)}
                 placeholder={t('promptPlaceholder')}
-                rows={5}
+                rows={4}
                 disabled={disabled}
               />
             </div>
 
-            <div className="flex items-center justify-between gap-4 rounded-md border border-border p-3">
+            <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-3">
               <div>
                 <p className="text-sm font-medium text-foreground">
-                  {t('enableAssistant')}
+                  Enable AI Assistant
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {t('enableAssistantDesc')}
+                  Allow inbox drafts and auto-replies.
                 </p>
               </div>
               <Switch
@@ -452,13 +474,13 @@ export function AiConfig() {
               />
             </div>
 
-            <div className="flex items-center justify-between gap-4 rounded-md border border-border p-3">
+            <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-3">
               <div>
                 <p className="text-sm font-medium text-foreground">
-                  {t('autoReply')}
+                  Auto-reply to Inbound Messages
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {t('autoReplyDesc')}
+                  Replies automatically when no flow or agent handles the chat.
                 </p>
               </div>
               <Switch
@@ -470,9 +492,9 @@ export function AiConfig() {
 
             <div className="flex items-center justify-between gap-4">
               <div>
-                <Label htmlFor="ai-max">{t('maxAutoReplies')}</Label>
+                <Label htmlFor="ai-max">Max replies per thread</Label>
                 <p className="text-xs text-muted-foreground">
-                  {t('maxAutoRepliesDesc')}
+                  Hands off to a human after this limit (1–20).
                 </p>
               </div>
               <Input
@@ -492,9 +514,9 @@ export function AiConfig() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="ai-handoff">{t('handoffTo')}</Label>
+              <Label htmlFor="ai-handoff">Handoff target</Label>
               <p className="text-xs text-muted-foreground">
-                {t('handoffToDesc')}
+                Who receives chats when AI hands off.
               </p>
               <Select
                 value={handoffAgentId || HANDOFF_QUEUE}

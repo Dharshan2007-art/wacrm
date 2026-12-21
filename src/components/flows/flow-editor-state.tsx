@@ -102,6 +102,8 @@ export interface FlowEditorContextValue {
   updateNodePositions: (
     positions: Record<string, { x: number; y: number }>,
   ) => void;
+  reorderNode: (key: string, direction: "up" | "down") => void;
+  duplicateNode: (key: string) => string | null;
   removeNode: (key: string) => void;
 
   // Actions
@@ -525,6 +527,45 @@ export function FlowEditorProvider({
     [setState],
   );
 
+  const reorderNode = useCallback(
+    (key: string, direction: "up" | "down") => {
+      setState((s) => {
+        const idx = s.nodes.findIndex((n) => n.node_key === key);
+        if (idx === -1) return s;
+        const target = direction === "up" ? idx - 1 : idx + 1;
+        if (target < 0 || target >= s.nodes.length) return s;
+        const next = [...s.nodes];
+        const [moved] = next.splice(idx, 1);
+        next.splice(target, 0, moved);
+        return { ...s, nodes: next };
+      });
+    },
+    [setState],
+  );
+
+  const duplicateNode = useCallback(
+    (key: string): string | null => {
+      const source = latestNodesRef.current.find((n) => n.node_key === key);
+      if (!source) return null;
+      const copyKey = uniqueNodeKey(`${source.node_key}_copy`, latestNodesRef.current);
+      const copy: BuilderNode = {
+        node_key: copyKey,
+        node_type: source.node_type,
+        config: JSON.parse(JSON.stringify(source.config)) as Record<string, unknown>,
+      };
+      latestNodesRef.current = [...latestNodesRef.current, copy];
+      setState((s) => {
+        const idx = s.nodes.findIndex((n) => n.node_key === key);
+        if (idx === -1) return { ...s, nodes: [...s.nodes, copy] };
+        const next = [...s.nodes];
+        next.splice(idx + 1, 0, copy);
+        return { ...s, nodes: next };
+      });
+      return copyKey;
+    },
+    [setState],
+  );
+
   const value = useMemo<FlowEditorContextValue>(
     () => ({
       flow: initialFlow,
@@ -540,6 +581,8 @@ export function FlowEditorProvider({
       updateNodeConfig,
       updateNodePosition,
       updateNodePositions,
+      reorderNode,
+      duplicateNode,
       removeNode,
       save,
       setStatus,
@@ -561,6 +604,8 @@ export function FlowEditorProvider({
       updateNodeConfig,
       updateNodePosition,
       updateNodePositions,
+      reorderNode,
+      duplicateNode,
       removeNode,
       save,
       setStatus,

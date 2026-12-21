@@ -354,7 +354,8 @@
       "noConversations": "No conversations found",
       "noMessagesYet": "No messages yet",
       "unknown": "Unknown",
-      "newMessage": "New message"
+      "newMessage": "New message",
+      "filterFailed": "Failed messages"
     },
     "messageThread": {
       "backToConversations": "Back to conversations",
@@ -1662,7 +1663,7 @@
       "tagsAndFields": "Tags and custom fields",
       "tagsCount": "{count} {count, plural, =1 {tag} other {tags}}",
       "fieldsCount": "{count} custom {count, plural, =1 {field} other {fields}}",
-      "appearance": "{mode} mode · {theme} accent",
+      "appearance": "{mode} mode",
       "yourAccount": "Your account",
       "loading": "Loading…"
     },
@@ -1782,7 +1783,7 @@
     },
     "templates": {
       "title": "Message templates",
-      "description": "Create templates and submit them to Meta for approval. Use \"Sync from Meta\" to pull templates approved elsewhere.",
+      "description": "Create templates and submit them to Meta for approval. Use Sync from Meta to pull templates approved elsewhere.",
       "syncFromMeta": "Sync from Meta",
       "qualityScoreTitle": "Meta quality score",
       "headerTextLabel": "Header text",
@@ -1894,7 +1895,36 @@
         "Marketing": "Marketing",
         "Utility": "Utility",
         "Authentication": "Authentication"
-      }
+      },
+      "searchPlaceholder": "Search templates...",
+      "statusFilter": "Status",
+      "categoryFilter": "Category",
+      "filterAll": "All",
+      "filterApproved": "Approved",
+      "filterPending": "Pending",
+      "filterRejected": "Rejected",
+      "viewToggle": "Template view",
+      "gridView": "Grid view",
+      "listView": "List view",
+      "noMatches": "No templates match these filters.",
+      "colName": "Name",
+      "colStatus": "Status",
+      "colCategory": "Category",
+      "colLanguage": "Language",
+      "colPreview": "Preview",
+      "colSynced": "Updated",
+      "colActions": "Actions",
+      "menuLabel": "Actions for {name}",
+      "duplicate": "Duplicate",
+      "syncedUnknown": "Sync time unavailable",
+      "syncedJustNow": "Synced just now",
+      "syncedMinutes": "Synced {count} minutes ago",
+      "syncedHours": "Synced {count} hours ago",
+      "syncedDays": "Synced {count} days ago",
+      "updatedJustNow": "Updated just now",
+      "updatedMinutes": "Updated {count} minutes ago",
+      "updatedHours": "Updated {count} hours ago",
+      "updatedDays": "Updated {count} days ago"
     },
     "roles": {
       "admin": "Admin",
@@ -1941,7 +1971,7 @@
       "twoStepPin": "Two-step verification PIN",
       "optional": "(optional)",
       "pinPlaceholder": "6-digit PIN from Meta WhatsApp Manager",
-      "pinHint": "Needed only to wire inbound messages for a production number. Set it in Meta Business Manager → WhatsApp Accounts → Phone Numbers → Two-step verification, then paste it here so wacrm can subscribe the number — otherwise Meta routes inbound events to whichever app last claimed it (the symptom that hits second numbers under a shared WABA). Meta test numbers have no PIN and are pre-registered — leave this blank for them. Leaving it blank also keeps an existing registration untouched.",
+      "pinHint": "Production numbers only: set this PIN in Meta Business Manager → WhatsApp Accounts → Phone Numbers → Two-step verification so WACRM can claim inbound routing. Leave blank for test numbers or existing registrations.",
       "webhookTitle": "Webhook Configuration",
       "webhookDesc": "Use this URL as your webhook callback in the Meta App Dashboard.",
       "webhookUrl": "Webhook Callback URL",
@@ -2086,7 +2116,7 @@
     },
     "appearance": {
       "title": "Appearance",
-      "description": "Set the mode and accent colour used across the app. Saved to this device — try it, it changes live.",
+      "description": "Choose light or dark mode for this device. The WACRM green-and-white appearance stays the same.",
       "mode": "Mode",
       "colorMode": "Color mode",
       "useMode": "Use {mode} mode",

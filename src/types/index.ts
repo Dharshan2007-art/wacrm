@@ -373,6 +373,7 @@ export interface MessageTemplate {
   submission_error?: string;
   last_submitted_at?: string;
   created_at: string;
+  updated_at?: string;
 }
 
 export interface Pipeline {
@@ -508,6 +509,7 @@ export type AutomationStepType =
   | 'wait'
   | 'condition'
   | 'send_webhook'
+  | 'send_internal_notification'
   | 'close_conversation';
 
 export type AutomationLogStatus = 'success' | 'partial' | 'failed';
@@ -630,6 +632,11 @@ export interface SendWebhookStepConfig {
   body_template?: string;
 }
 
+export interface SendInternalNotificationStepConfig {
+  message: string;
+  recipient_user_id?: string | null;
+}
+
 export type AutomationStepConfig =
   | SendMessageStepConfig
   | SendButtonsStepConfig
@@ -642,6 +649,7 @@ export type AutomationStepConfig =
   | WaitStepConfig
   | ConditionStepConfig
   | SendWebhookStepConfig
+  | SendInternalNotificationStepConfig
   | Record<string, never>
   | Record<string, unknown>;
 
