@@ -1,9 +1,17 @@
 import { NextResponse } from "next/server";
 
 import { toErrorResponse } from "@/lib/auth/account";
+import { buildAuthCallbackRedirectUrl } from "@/lib/auth/email-config";
+import { writeAuditLog } from "@/lib/saas/audit";
 import { requireSuperAdmin } from "@/lib/saas/authz";
+import { getBusinessUserSlotStats } from "@/lib/saas/subscription-access";
+import { DEFAULT_OPERATOR_PERMISSIONS, isPermissionKey, type PermissionKey } from "@/lib/saas/permissions";
 import { isBusinessAdminRole, isOperatorRole, toSaasRole } from "@/lib/saas/roles";
 import { isSuperAdminUserId } from "@/lib/saas/super-admin";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function GET(request: Request) {
   try {
@@ -13,6 +21,11 @@ export async function GET(request: Request) {
     const role = url.searchParams.get("role")?.trim() ?? "";
     const status = url.searchParams.get("status")?.trim() ?? "";
     const accountId = url.searchParams.get("accountId")?.trim() ?? "";
+    const slotAccountId = url.searchParams.get("slotAccountId")?.trim() ?? "";
+    if (UUID_RE.test(slotAccountId) && url.searchParams.get("slotsOnly") === "1") {
+      const slotStats = await getBusinessUserSlotStats(admin, slotAccountId);
+      return NextResponse.json({ slotStats });
+    }
     const sort = url.searchParams.get("sort")?.trim() ?? "created_at";
     const order = url.searchParams.get("order") === "asc";
     const page = Math.max(1, Number(url.searchParams.get("page") ?? "1") || 1);
@@ -104,6 +117,227 @@ export async function GET(request: Request) {
     });
 
     return NextResponse.json({ users, page, pageSize, total: count ?? 0 });
+  } catch (err) {
+    return toErrorResponse(err);
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const { userId: actorId, admin } = await requireSuperAdmin();
+    const body = (await request.json().catch(() => null)) as {
+      email?: unknown;
+      fullName?: unknown;
+      mobileNumber?: unknown;
+      location?: unknown;
+      accountId?: unknown;
+      role?: unknown;
+      permissions?: unknown;
+      policyId?: unknown;
+    } | null;
+
+    const email =
+      typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+    const fullName =
+      typeof body?.fullName === "string" ? body.fullName.trim() : "";
+    const mobileNumber =
+      typeof body?.mobileNumber === "string" ? body.mobileNumber.trim() : "";
+    const location =
+      typeof body?.location === "string" ? body.location.trim() : "";
+    const accountId =
+      typeof body?.accountId === "string" ? body.accountId.trim() : "";
+    const rawRole = typeof body?.role === "string" ? body.role.trim().toLowerCase() : "admin";
+    const dbRole = rawRole === "operator" ? "agent" : rawRole;
+    const policyRole = rawRole === "agent" || rawRole === "viewer" ? "operator" : rawRole;
+
+    if (!EMAIL_RE.test(email)) {
+      return NextResponse.json({ error: "Valid email is required" }, { status: 400 });
+    }
+    if (!UUID_RE.test(accountId)) {
+      return NextResponse.json({ error: "Valid business id is required" }, { status: 400 });
+    }
+    if (dbRole !== "admin" && dbRole !== "agent" && dbRole !== "viewer") {
+      return NextResponse.json(
+        { error: "Role must be Admin or Operator" },
+        { status: 400 },
+      );
+    }
+
+    const { data: business } = await admin
+      .from("accounts")
+      .select("id, name, status")
+      .eq("id", accountId)
+      .maybeSingle();
+    if (!business) {
+      return NextResponse.json({ error: "Business not found" }, { status: 404 });
+    }
+    if (business.status === "suspended") {
+      return NextResponse.json(
+        { error: "Cannot add users to a suspended business. Reactivate the business first." },
+        { status: 403 },
+      );
+    }
+
+    const slotStats = await getBusinessUserSlotStats(admin, accountId);
+    if (!slotStats.hasSlotAvailable) {
+      return NextResponse.json(
+        {
+          error: `User limit reached (${slotStats.occupiedSlots}/${slotStats.maxUsers} slots occupied). Upgrade the subscription plan or deactivate an existing user.`,
+        },
+        { status: 403 },
+      );
+    }
+
+    let requestedPermissions: PermissionKey[] = Array.isArray(body?.permissions)
+      ? Array.from(
+          new Set(
+            body.permissions.filter(
+              (p): p is PermissionKey => typeof p === "string" && isPermissionKey(p),
+            ),
+          ),
+        )
+      : [];
+
+    // If a saved policyId was selected during Add New User, load its permissions
+    const policyId =
+      typeof body?.policyId === "string" ? body.policyId.trim() : "";
+    if (requestedPermissions.length === 0 && UUID_RE.test(policyId)) {
+      const { data: sourcePolicy } = await admin
+        .from("permission_policies")
+        .select("permissions, status")
+        .eq("id", policyId)
+        .maybeSingle();
+      if (sourcePolicy && sourcePolicy.status === "active" && Array.isArray(sourcePolicy.permissions)) {
+        requestedPermissions = sourcePolicy.permissions.filter(
+          (p): p is PermissionKey => typeof p === "string" && isPermissionKey(p),
+        );
+      }
+    }
+
+    // Prevent duplicate user creation
+    const { data: existingProfile } = await admin
+      .from("profiles")
+      .select("user_id, account_id")
+      .eq("email", email)
+      .maybeSingle();
+    if (existingProfile) {
+      return NextResponse.json(
+        { error: "A user with this email address already exists." },
+        { status: 409 },
+      );
+    }
+
+    const redirectTo = buildAuthCallbackRedirectUrl("/reset-password");
+    const { data: invited, error: inviteErr } = await admin.auth.admin.inviteUserByEmail(
+      email,
+      {
+        data: { full_name: fullName || email.split("@")[0] },
+        redirectTo,
+      },
+    );
+
+    if (inviteErr || !invited.user) {
+      return NextResponse.json(
+        { error: inviteErr?.message ?? "Failed to invite user" },
+        { status: 400 },
+      );
+    }
+
+    const newUserId = invited.user.id;
+    const baseProfile = {
+      user_id: newUserId,
+      email,
+      full_name: fullName || email.split("@")[0],
+      account_id: accountId,
+      account_role: dbRole,
+      is_active: true,
+    };
+
+    let { error: profileErr } = await admin.from("profiles").upsert(
+      {
+        ...baseProfile,
+        ...(mobileNumber ? { mobile_number: mobileNumber } : {}),
+        ...(location ? { location } : {}),
+      },
+      { onConflict: "user_id" },
+    );
+
+    // Fallback when 076 columns are not yet migrated
+    if (profileErr && (mobileNumber || location)) {
+      const retry = await admin
+        .from("profiles")
+        .upsert(baseProfile, { onConflict: "user_id" });
+      profileErr = retry.error;
+    }
+
+    if (profileErr) {
+      console.error("[POST /api/super-admin/users] profile upsert:", profileErr);
+      return NextResponse.json(
+        { error: "Invited auth user but failed to link profile" },
+        { status: 500 },
+      );
+    }
+
+    const effectivePermissions =
+      requestedPermissions.length > 0
+        ? requestedPermissions
+        : isOperatorRole(dbRole)
+          ? DEFAULT_OPERATOR_PERMISSIONS
+          : [];
+
+    if (effectivePermissions.length > 0) {
+      await admin.from("member_permissions").upsert(
+        effectivePermissions.map((key) => ({
+          account_id: accountId,
+          user_id: newUserId,
+          permission_key: key,
+          granted_by: actorId,
+        })),
+        { onConflict: "account_id,user_id,permission_key", ignoreDuplicates: true },
+      );
+
+      // Best-effort persistent policy row (requires migration 076)
+      await admin.from("permission_policies").upsert(
+        {
+          account_id: accountId,
+          user_id: newUserId,
+          role: policyRole,
+          permissions: effectivePermissions,
+          status: "active",
+          created_by: actorId,
+          updated_by: actorId,
+        },
+        { onConflict: "account_id,user_id" },
+      );
+    }
+
+    await writeAuditLog({
+      actorUserId: actorId,
+      targetAccountId: accountId,
+      action: "user.invited",
+      resourceType: "profile",
+      resourceId: newUserId,
+      metadata: {
+        email,
+        role: dbRole,
+        businessName: business.name,
+        permissionCount: effectivePermissions.length,
+      },
+    });
+
+    return NextResponse.json(
+      {
+        user: {
+          userId: newUserId,
+          email,
+          fullName: fullName || email.split("@")[0],
+          accountId,
+          accountRole: dbRole,
+          isActive: true,
+        },
+      },
+      { status: 201 },
+    );
   } catch (err) {
     return toErrorResponse(err);
   }

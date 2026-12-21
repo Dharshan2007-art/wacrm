@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { toErrorResponse } from "@/lib/auth/account";
+import { buildAuthCallbackRedirectUrl } from "@/lib/auth/email-config";
 import { writeAuditLog } from "@/lib/saas/audit";
 import { requireSuperAdmin } from "@/lib/saas/authz";
 
@@ -223,12 +224,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "A valid admin email is required" }, { status: 400 });
     }
 
-    const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? "").replace(/\/+$/, "");
+    const redirectTo = buildAuthCallbackRedirectUrl("/reset-password");
     const { data: invited, error: inviteErr } = await admin.auth.admin.inviteUserByEmail(
       adminEmail,
       {
         data: { full_name: adminName || name },
-        redirectTo: siteUrl ? `${siteUrl}/login` : undefined,
+        redirectTo,
       },
     );
 

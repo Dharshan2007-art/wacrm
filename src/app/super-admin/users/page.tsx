@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, ShieldCheck, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -20,6 +21,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -43,11 +46,36 @@ type UserRow = {
   lastActivity: string | null;
 };
 
-export default function SuperAdminUsersPage() {
+type BusinessOption = {
+  id: string;
+  name: string;
+  status?: string;
+};
+
+type PolicyOption = {
+  id: string;
+  userName: string;
+  role: string;
+  accountId: string;
+  status: "active" | "inactive";
+  permissions: string[];
+};
+
+type SlotStats = {
+  maxUsers: number | null;
+  occupiedSlots: number;
+  availableSlots: number | null;
+  hasSlotAvailable: boolean;
+  subscriptionStatus: string | null;
+  planName: string | null;
+};
+
+export default function SuperAdminAddUserPage() {
   const [q, setQ] = useState("");
   const debouncedQ = useDebouncedValue(q, 300);
   const [role, setRole] = useState("all");
   const [status, setStatus] = useState("all");
+  const [businessFilter, setBusinessFilter] = useState("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [sort, setSort] = useState<DataTableSort>({
@@ -58,6 +86,22 @@ export default function SuperAdminUsersPage() {
   const [rows, setRows] = useState<UserRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Add New User form state
+  const [businesses, setBusinesses] = useState<BusinessOption[]>([]);
+  const [businessSearch, setBusinessSearch] = useState("");
+  const [inviteFullName, setInviteFullName] = useState("");
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteMobile, setInviteMobile] = useState("");
+  const [inviteRole, setInviteRole] = useState<"admin" | "operator">("operator");
+  const [inviteAccountId, setInviteAccountId] = useState("");
+  const [inviteLocation, setInviteLocation] = useState("");
+  const [savedPolicies, setSavedPolicies] = useState<PolicyOption[]>([]);
+  const [selectedPolicyId, setSelectedPolicyId] = useState("default");
+  const [slotStats, setSlotStats] = useState<SlotStats | null>(null);
+  const [loadingSlots, setLoadingSlots] = useState(false);
+  const [inviting, setInviting] = useState(false);
+
   const [detail, setDetail] = useState<UserRow | null>(null);
   const [editRole, setEditRole] = useState("agent");
   const [saving, setSaving] = useState(false);
@@ -79,6 +123,8 @@ export default function SuperAdminUsersPage() {
       if (debouncedQ.trim()) params.set("q", debouncedQ.trim());
       if (role !== "all") params.set("role", role);
       if (status !== "all") params.set("status", status);
+      if (businessFilter !== "all") params.set("accountId", businessFilter);
+
       const res = await fetch(`/api/super-admin/users?${params}`, {
         cache: "no-store",
       });
@@ -92,11 +138,109 @@ export default function SuperAdminUsersPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, sort, debouncedQ, role, status]);
+  }, [page, pageSize, sort, debouncedQ, role, status, businessFilter]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    void fetch("/api/super-admin/businesses?pageSize=200", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((json) => {
+        if (Array.isArray(json.businesses)) {
+          setBusinesses(json.businesses);
+          setInviteAccountId((prev) => prev || json.businesses[0]?.id || "");
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const refreshSlotsAndPolicies = useCallback(async (accountId: string) => {
+    if (!accountId) {
+      setSlotStats(null);
+      setSavedPolicies([]);
+      return;
+    }
+    setLoadingSlots(true);
+    try {
+      const [slotRes, polRes] = await Promise.all([
+        fetch(
+          `/api/super-admin/users?slotAccountId=${encodeURIComponent(accountId)}&slotsOnly=1`,
+          { cache: "no-store" },
+        ),
+        fetch(
+          `/api/super-admin/policies?accountId=${encodeURIComponent(accountId)}&pageSize=100`,
+          { cache: "no-store" },
+        ),
+      ]);
+      const slotJson = await slotRes.json().catch(() => ({}));
+      const polJson = await polRes.json().catch(() => ({}));
+      if (slotJson.slotStats) setSlotStats(slotJson.slotStats);
+      if (Array.isArray(polJson.policies)) {
+        setSavedPolicies(
+          (polJson.policies as PolicyOption[]).filter((p) => p.status === "active"),
+        );
+      }
+    } finally {
+      setLoadingSlots(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshSlotsAndPolicies(inviteAccountId);
+  }, [inviteAccountId, refreshSlotsAndPolicies]);
+
+  const filteredBusinesses = useMemo(() => {
+    const term = businessSearch.trim().toLowerCase();
+    if (!term) return businesses;
+    return businesses.filter((b) => b.name.toLowerCase().includes(term));
+  }, [businesses, businessSearch]);
+
+  async function handleCreateUser(e: React.FormEvent) {
+    e.preventDefault();
+    if (!inviteFullName.trim() || !inviteEmail.trim() || !inviteAccountId) {
+      toast.error("Full name, email address, and business are required");
+      return;
+    }
+    if (slotStats && !slotStats.hasSlotAvailable) {
+      toast.error(
+        "No available user slots for this business. Upgrade the subscription or deactivate an existing user.",
+      );
+      return;
+    }
+
+    setInviting(true);
+    try {
+      const res = await fetch("/api/super-admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: inviteFullName.trim(),
+          email: inviteEmail.trim(),
+          mobileNumber: inviteMobile.trim() || undefined,
+          location: inviteLocation.trim() || undefined,
+          accountId: inviteAccountId,
+          role: inviteRole,
+          ...(selectedPolicyId !== "default" ? { policyId: selectedPolicyId } : {}),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(json.error || "Failed to create user");
+        return;
+      }
+      toast.success("User created, invited, and assigned to business slot");
+      setInviteFullName("");
+      setInviteEmail("");
+      setInviteMobile("");
+      setInviteLocation("");
+      setSelectedPolicyId("default");
+      await Promise.all([refreshSlotsAndPolicies(inviteAccountId), load()]);
+    } finally {
+      setInviting(false);
+    }
+  }
 
   async function saveRole() {
     if (!detail || detail.isSuperAdmin || detail.accountRole === "owner") return;
@@ -112,7 +256,7 @@ export default function SuperAdminUsersPage() {
         toast.error(json.error || "Role update failed");
         return;
       }
-      toast.success("Role updated");
+      toast.success("User role updated");
       setDetail(null);
       void load();
     } finally {
@@ -138,10 +282,10 @@ export default function SuperAdminUsersPage() {
         return;
       }
       toast.success(
-        confirmAccess.nextActive ? "User activated" : "User access revoked",
+        confirmAccess.nextActive ? "User activated" : "User deactivated",
       );
       setConfirmAccess(null);
-      void load();
+      await Promise.all([refreshSlotsAndPolicies(inviteAccountId), load()]);
     } finally {
       setSaving(false);
     }
@@ -179,15 +323,6 @@ export default function SuperAdminUsersPage() {
         ),
       },
       {
-        id: "userId",
-        header: "User ID",
-        cell: (u) => (
-          <span className="font-mono text-[11px] text-muted-foreground" title={u.userId}>
-            {u.userId.slice(0, 8)}…
-          </span>
-        ),
-      },
-      {
         id: "account",
         header: "Business",
         cell: (u) => u.accountName ?? "—",
@@ -197,28 +332,27 @@ export default function SuperAdminUsersPage() {
         header: "Role",
         sortable: true,
         cell: (u) => (
-          <div className="space-y-0.5">
-            <Badge variant="outline">{u.accountRole}</Badge>
-            {u.isSuperAdmin ? (
-              <div className="text-[10px] text-amber-500">Platform Super Admin</div>
-            ) : u.saasRole ? (
-              <div className="text-[10px] text-muted-foreground">{u.saasRole}</div>
-            ) : null}
-          </div>
+          <Badge variant="outline">
+            {u.isSuperAdmin
+              ? "Super Admin"
+              : u.accountRole === "admin" || u.accountRole === "owner"
+                ? "Admin"
+                : "Operator"}
+          </Badge>
         ),
       },
       {
         id: "status",
-        header: "Account status",
+        header: "Status",
         cell: (u) => (
           <Badge variant={u.isActive ? "default" : "secondary"}>
-            {u.isActive ? "active" : "inactive"}
+            {u.isActive ? "Active" : "Inactive"}
           </Badge>
         ),
       },
       {
         id: "created_at",
-        header: "Registration date",
+        header: "Registered",
         sortable: true,
         cell: (u) => (
           <span className="text-muted-foreground">
@@ -227,26 +361,14 @@ export default function SuperAdminUsersPage() {
         ),
       },
       {
-        id: "last_activity",
-        header: "Last activity",
-        cell: (u) =>
-          u.lastActivity ? (
-            <span className="text-muted-foreground" title="Based on profile.updated_at">
-              {new Date(u.lastActivity).toLocaleDateString()}
-            </span>
-          ) : (
-            <span className="text-muted-foreground">Not available</span>
-          ),
-      },
-      {
         id: "actions",
         header: "Actions",
         cell: (u) => (
-          <div className="flex flex-wrap gap-1">
+          <div className="flex flex-wrap gap-1.5">
             <Button
               size="sm"
               variant="outline"
-              className="h-7 px-2 text-xs"
+              className="h-7 rounded px-2 text-xs"
               onClick={() => {
                 setDetail(u);
                 setEditRole(
@@ -254,28 +376,27 @@ export default function SuperAdminUsersPage() {
                 );
               }}
             >
-              View / Assign role
+              Edit Role
             </Button>
-            {u.accountId ? (
-              <a
-                href={`/super-admin/businesses/${u.accountId}`}
-                className="inline-flex h-7 items-center rounded-md border border-border px-2 text-xs hover:bg-muted"
+            {u.isSuperAdmin ? null : u.isActive ? (
+              <Button
+                size="sm"
+                variant="destructive"
+                className="h-7 rounded px-2 text-xs"
+                onClick={() => setConfirmAccess({ user: u, nextActive: false })}
               >
-                Business
-              </a>
-            ) : null}
-            {!u.isSuperAdmin && u.accountRole !== "owner" ? (
+                Deactivate
+              </Button>
+            ) : (
               <Button
                 size="sm"
                 variant="outline"
-                className="h-7 px-2 text-xs"
-                onClick={() =>
-                  setConfirmAccess({ user: u, nextActive: !u.isActive })
-                }
+                className="h-7 rounded px-2 text-xs"
+                onClick={() => setConfirmAccess({ user: u, nextActive: true })}
               >
-                {u.isActive ? "Deactivate" : "Activate"}
+                Activate
               </Button>
-            ) : null}
+            )}
           </div>
         ),
       },
@@ -284,71 +405,260 @@ export default function SuperAdminUsersPage() {
   );
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="page-title">Users</h1>
-        <p className="text-sm text-muted-foreground">
-          Global user administration. Super Admin identity cannot be assigned or
-          changed here. Passwords and tokens are never shown.
-        </p>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-4">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-foreground">
+            Add New User
+          </h1>
+          <p className="text-xs text-muted-foreground">
+            Create and invite business Admins or Operators, check tenant user slots, and assign a saved permission policy.
+          </p>
+        </div>
+        <Link href="/super-admin/permissions">
+          <Button variant="outline" size="sm" className="rounded-md text-xs">
+            <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
+            Permission &amp; Policy
+          </Button>
+        </Link>
       </div>
 
-      <SuperAdminDataTable
-        columns={columns}
-        rows={indexedRows}
-        rowKey={(u) => u.userId}
-        loading={loading}
-        error={error}
-        total={total}
-        page={page}
-        pageSize={pageSize}
-        onPageChange={setPage}
-        onPageSizeChange={setPageSize}
-        sort={sort}
-        onSortChange={(s) => {
-          setPage(1);
-          setSort(s);
-        }}
-        search={q}
-        onSearchChange={(v) => {
-          setPage(1);
-          setQ(v);
-        }}
-        searchPlaceholder="Search name or email…"
-        onRefresh={() => void load()}
-        filters={
-          <>
+      <form onSubmit={handleCreateUser} className="space-y-4">
+        <div className="rounded-md border border-border bg-card p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+            <div className="flex items-center gap-2">
+              <UserPlus className="h-4 w-4 text-primary" />
+              <h2 className="text-sm font-semibold text-foreground">
+                User Details &amp; Tenant Assignment
+              </h2>
+            </div>
+
+            {/* User Slot Information */}
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {loadingSlots ? (
+                <span className="text-muted-foreground">Loading user slots...</span>
+              ) : slotStats ? (
+                <>
+                  <Badge variant="outline">
+                    Occupied Slots: {slotStats.occupiedSlots}
+                  </Badge>
+                  <Badge variant="outline">
+                    Maximum Slots: {slotStats.maxUsers ?? "Unlimited"}
+                  </Badge>
+                  <Badge
+                    variant={slotStats.hasSlotAvailable ? "default" : "destructive"}
+                  >
+                    Available Slots:{" "}
+                    {slotStats.availableSlots !== null
+                      ? slotStats.availableSlots
+                      : "Unlimited"}
+                  </Badge>
+                </>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="sa-user-name" className="text-xs font-medium">
+                Full Name <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="sa-user-name"
+                required
+                value={inviteFullName}
+                onChange={(e) => setInviteFullName(e.target.value)}
+                placeholder="Jane Doe"
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="sa-user-email" className="text-xs font-medium">
+                Email Address <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="sa-user-email"
+                type="email"
+                required
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                placeholder="jane@company.com"
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="sa-user-mobile" className="text-xs font-medium">
+                Mobile Number
+              </Label>
+              <Input
+                id="sa-user-mobile"
+                value={inviteMobile}
+                onChange={(e) => setInviteMobile(e.target.value)}
+                placeholder="+1 555 010 2030"
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">
+                Business / Tenant <span className="text-destructive">*</span>
+              </Label>
+              <div className="space-y-1.5">
+                <Input
+                  value={businessSearch}
+                  onChange={(e) => setBusinessSearch(e.target.value)}
+                  placeholder="Search businesses..."
+                  className="h-8 text-xs"
+                />
+                <Select
+                  value={inviteAccountId}
+                  onValueChange={(v) => v && setInviteAccountId(v)}
+                >
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue placeholder="Select business" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {filteredBusinesses.map((b) => (
+                      <SelectItem key={b.id} value={b.id}>
+                        {b.name}
+                        {b.status === "suspended" ? " (Suspended)" : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">
+                Role <span className="text-destructive">*</span>
+              </Label>
+              <Select
+                value={inviteRole}
+                onValueChange={(v) => v && setInviteRole(v as "admin" | "operator")}
+              >
+                <SelectTrigger className="h-9 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="admin">Admin</SelectItem>
+                  <SelectItem value="operator">Operator</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="sa-user-location" className="text-xs font-medium">
+                Location (Optional)
+              </Label>
+              <Input
+                id="sa-user-location"
+                value={inviteLocation}
+                onChange={(e) => setInviteLocation(e.target.value)}
+                placeholder="Headquarters / Branch"
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5 md:col-span-2 lg:col-span-3">
+              <Label className="text-xs font-medium">
+                Assign Saved Permission Policy (Optional)
+              </Label>
+              <Select
+                value={selectedPolicyId}
+                onValueChange={(v) => v && setSelectedPolicyId(v)}
+              >
+                <SelectTrigger className="h-9 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="default">
+                    Role default permissions (customize anytime in Permission &amp; Policy)
+                  </SelectItem>
+                  {savedPolicies.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.role.toUpperCase()} &middot; {p.userName} ({p.permissions.length} permissions)
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+            <p className="text-xs text-muted-foreground">
+              Sends a secure Supabase invitation email and enforces subscription user-slot limits.
+            </p>
+            <Button
+              type="submit"
+              disabled={inviting || (slotStats !== null && !slotStats.hasSlotAvailable)}
+              className="rounded-md"
+            >
+              {inviting ? (
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              ) : null}
+              Save User
+            </Button>
+          </div>
+        </div>
+      </form>
+
+      <div className="space-y-3 rounded-md border border-border bg-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-foreground">
+            Registered Users ({total})
+          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              value={businessFilter}
+              onValueChange={(v) => {
+                if (!v) return;
+                setBusinessFilter(v);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="h-8 w-44 text-xs">
+                <SelectValue placeholder="All businesses" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All businesses</SelectItem>
+                {businesses.map((b) => (
+                  <SelectItem key={b.id} value={b.id}>
+                    {b.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <Select
               value={role}
               onValueChange={(v) => {
                 if (!v) return;
-                setPage(1);
                 setRole(v);
+                setPage(1);
               }}
             >
-              <SelectTrigger className="h-8 w-[150px]">
-                <SelectValue placeholder="Role" />
+              <SelectTrigger className="h-8 w-36 text-xs">
+                <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All roles</SelectItem>
-                <SelectItem value="admin_saas">Admin (owner/admin)</SelectItem>
-                <SelectItem value="operator">Operator (agent/viewer)</SelectItem>
-                <SelectItem value="owner">owner</SelectItem>
-                <SelectItem value="admin">admin</SelectItem>
-                <SelectItem value="agent">agent</SelectItem>
-                <SelectItem value="viewer">viewer</SelectItem>
+                <SelectItem value="admin">Admin</SelectItem>
+                <SelectItem value="agent">Operator</SelectItem>
+                <SelectItem value="owner">Owner</SelectItem>
               </SelectContent>
             </Select>
             <Select
               value={status}
               onValueChange={(v) => {
                 if (!v) return;
-                setPage(1);
                 setStatus(v);
+                setPage(1);
               }}
             >
-              <SelectTrigger className="h-8 w-[130px]">
-                <SelectValue placeholder="Status" />
+              <SelectTrigger className="h-8 w-32 text-xs">
+                <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All statuses</SelectItem>
@@ -356,47 +666,71 @@ export default function SuperAdminUsersPage() {
                 <SelectItem value="inactive">Inactive</SelectItem>
               </SelectContent>
             </Select>
-          </>
-        }
-      />
+          </div>
+        </div>
 
-      <Dialog open={!!detail} onOpenChange={(o) => !o && setDetail(null)}>
-        <DialogContent>
+        <SuperAdminDataTable
+          columns={columns}
+          rows={indexedRows}
+          rowKey={(u) => u.userId}
+          loading={loading}
+          error={error}
+          search={q}
+          onSearchChange={(v) => {
+            setQ(v);
+            setPage(1);
+          }}
+          searchPlaceholder="Search name or email…"
+          sort={sort}
+          onSortChange={(s) => {
+            setSort(s);
+            setPage(1);
+          }}
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          onPageChange={setPage}
+          onPageSizeChange={(n) => {
+            setPageSize(n);
+            setPage(1);
+          }}
+          emptyMessage="No users match."
+        />
+      </div>
+
+      <Dialog open={Boolean(detail)} onOpenChange={(o) => !o && setDetail(null)}>
+        <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Manage access</DialogTitle>
+            <DialogTitle>
+              Edit User Role &middot; {detail?.fullName || detail?.email}
+            </DialogTitle>
           </DialogHeader>
           {detail ? (
-            <div className="space-y-3 text-sm">
-              <div>
-                <div className="font-medium">{detail.fullName || "—"}</div>
-                <div className="text-muted-foreground">{detail.email}</div>
+            <div className="space-y-4">
+              <div className="space-y-1 text-xs">
+                <div>
+                  <span className="text-muted-foreground">Email: </span>
+                  <span className="font-medium">{detail.email}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Business: </span>
+                  <span className="font-medium">{detail.accountName ?? "—"}</span>
+                </div>
               </div>
-              <div className="text-muted-foreground">
-                Business: {detail.accountName ?? "—"} · Current role:{" "}
-                <span className="text-foreground">{detail.accountRole}</span>
-              </div>
-              {detail.isSuperAdmin ? (
-                <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-2 text-xs">
-                  This is the platform Super Admin. Role cannot be changed here.
-                </p>
-              ) : detail.accountRole === "owner" ? (
-                <p className="rounded-md border border-border bg-muted/40 p-2 text-xs">
-                  Business owners cannot be reassigned through this dialog. Use
-                  ownership transfer inside the account.
+              {detail.isSuperAdmin || detail.accountRole === "owner" ? (
+                <p className="text-xs text-muted-foreground">
+                  This protected role cannot be changed here.
                 </p>
               ) : (
-                <div className="space-y-1">
-                  <label className="text-xs text-muted-foreground">
-                    Assign account role
-                  </label>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium">Role</Label>
                   <Select value={editRole} onValueChange={(v) => v && setEditRole(v)}>
-                    <SelectTrigger>
+                    <SelectTrigger className="h-9 text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="admin">admin (Business Admin)</SelectItem>
-                      <SelectItem value="agent">agent (Operator)</SelectItem>
-                      <SelectItem value="viewer">viewer (Operator)</SelectItem>
+                      <SelectItem value="admin">Admin</SelectItem>
+                      <SelectItem value="agent">Operator</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -407,11 +741,12 @@ export default function SuperAdminUsersPage() {
             <Button variant="outline" onClick={() => setDetail(null)}>
               Close
             </Button>
-            {detail &&
-            !detail.isSuperAdmin &&
-            detail.accountRole !== "owner" ? (
-              <Button disabled={saving} onClick={() => void saveRole()}>
-                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save role"}
+            {detail && !detail.isSuperAdmin && detail.accountRole !== "owner" ? (
+              <Button disabled={saving} onClick={saveRole}>
+                {saving ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : null}
+                Save Role
               </Button>
             ) : null}
           </DialogFooter>
@@ -419,26 +754,34 @@ export default function SuperAdminUsersPage() {
       </Dialog>
 
       <Dialog
-        open={!!confirmAccess}
+        open={Boolean(confirmAccess)}
         onOpenChange={(o) => !o && setConfirmAccess(null)}
       >
-        <DialogContent>
+        <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {confirmAccess?.nextActive ? "Activate user?" : "Revoke access?"}
+              {confirmAccess?.nextActive
+                ? "Activate user access?"
+                : "Deactivate user access?"}
             </DialogTitle>
           </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            {confirmAccess?.nextActive
-              ? `Restore CRM access for ${confirmAccess.user.email}?`
-              : `Deactivate ${confirmAccess?.user.email}? The Auth user is preserved; they will lose CRM access.`}
-          </p>
+          {confirmAccess ? (
+            <p className="text-sm text-muted-foreground">
+              {confirmAccess.nextActive
+                ? `Restore platform access for ${confirmAccess.user.email}?`
+                : `Deactivate ${confirmAccess.user.email}? They will no longer occupy an active user slot or access their workspace.`}
+            </p>
+          ) : null}
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirmAccess(null)}>
               Cancel
             </Button>
-            <Button disabled={saving} onClick={() => void applyAccess()}>
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Confirm"}
+            <Button
+              variant={confirmAccess?.nextActive ? "default" : "destructive"}
+              disabled={saving}
+              onClick={applyAccess}
+            >
+              {confirmAccess?.nextActive ? "Activate" : "Deactivate"}
             </Button>
           </DialogFooter>
         </DialogContent>

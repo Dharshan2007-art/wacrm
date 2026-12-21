@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Subscription entitlements + usage checks (server-side).
  */
 

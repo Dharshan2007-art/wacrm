@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { requireRole, toErrorResponse } from '@/lib/auth/account'
+import { toErrorResponse } from '@/lib/auth/account'
+import { requirePermission } from '@/lib/saas/authz'
 import { canCreateAutomation } from '@/lib/saas/entitlements'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
 import { getTemplate } from '@/lib/automations/templates'
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
   // which bypasses RLS, so the role must be enforced here.
   let accountId: string
   try {
-    const ctx = await requireRole('agent')
+    const ctx = await requirePermission('automations.create')
     accountId = ctx.accountId
   } catch (err) {
     return toErrorResponse(err)

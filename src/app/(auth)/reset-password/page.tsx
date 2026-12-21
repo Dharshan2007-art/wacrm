@@ -45,13 +45,43 @@ export default function ResetPasswordPage() {
 
   useEffect(() => {
     let cancelled = false;
+
+    const hashParams = new URLSearchParams(
+      window.location.hash.startsWith("#")
+        ? window.location.hash.slice(1)
+        : window.location.hash,
+    );
+    const searchParams = new URLSearchParams(window.location.search);
+    if (hashParams.get("error") || searchParams.get("error")) {
+      Promise.resolve().then(() => {
+        if (!cancelled) setStatus("expired");
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (cancelled) return;
+      if (
+        (event === "PASSWORD_RECOVERY" || event === "SIGNED_IN") &&
+        session?.user
+      ) {
+        setStatus("ready");
+      }
+    });
+
     // The callback wrote the session cookies server-side; the browser
     // client reads them here. No user → the link didn't yield a session.
     supabase.auth.getUser().then(({ data: { user } }) => {
       if (!cancelled) setStatus(user ? "ready" : "expired");
     });
+
     return () => {
       cancelled = true;
+      subscription.unsubscribe();
     };
   }, [supabase]);
 

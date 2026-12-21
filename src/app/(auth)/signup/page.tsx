@@ -5,6 +5,10 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { createClient } from "@/lib/supabase/client";
+import {
+  buildAuthCallbackRedirectUrl,
+  mapAuthEmailError,
+} from "@/lib/auth/email-config";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -75,7 +79,7 @@ function SignupPageInner() {
     const next = inviteToken
       ? `/join/${encodeURIComponent(inviteToken)}`
       : "/dashboard";
-    const emailRedirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
+    const emailRedirectTo = buildAuthCallbackRedirectUrl(next);
 
     const { error } = await supabase.auth.signUp({
       email,
@@ -89,7 +93,7 @@ function SignupPageInner() {
     });
 
     if (error) {
-      setError(error.message);
+      setError(mapAuthEmailError(error).userMessage);
       setLoading(false);
       return;
     }

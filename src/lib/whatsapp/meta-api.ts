@@ -451,6 +451,18 @@ async function postToMessagesEndpoint(
   accessToken: string,
   body: Record<string, unknown>,
 ): Promise<Response> {
+  if (!phoneNumberId?.trim()) {
+    throw new MetaApiError('WhatsApp Phone Number ID is missing.', {
+      code: 100,
+      httpStatus: 400,
+    })
+  }
+  if (!accessToken?.trim()) {
+    throw new MetaApiError('WhatsApp access token is missing.', {
+      code: 190,
+      httpStatus: 401,
+    })
+  }
   const url = `${META_API_BASE}/${phoneNumberId}/messages`
   const response = await fetch(url, {
     method: 'POST',
@@ -488,8 +500,17 @@ async function postMessage(args: PostMessageArgs): Promise<MetaSendResult> {
   }
   if (contextMessageId) body.context = { message_id: contextMessageId }
   const response = await postToMessagesEndpoint(phoneNumberId, accessToken, body)
-  const data = await response.json()
-  return { messageId: data.messages[0].id }
+  const data = (await response.json().catch(() => null)) as {
+    messages?: Array<{ id?: unknown }>
+  } | null
+  const messageId = data?.messages?.[0]?.id
+  if (typeof messageId !== 'string' || !messageId.trim()) {
+    throw new MetaApiError(
+      'Meta accepted the request but did not return a WhatsApp message ID.',
+      { httpStatus: 502 },
+    )
+  }
+  return { messageId }
 }
 
 export interface SendTextMessageArgs {

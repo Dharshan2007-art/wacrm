@@ -16,7 +16,9 @@ const tablesWithoutDomainData = new Set([
   "pending_message_statuses",
   // SaaS metadata — cascade-deleted with the personal account; not CRM domain data
   "member_permissions",
+  "permission_policies",
   "subscriptions",
+  "subscription_access_rules",
   "usage_records",
   "subscription_history",
   "billing_customers",

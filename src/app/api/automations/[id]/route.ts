@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { getCurrentAccount, requireRole, toErrorResponse } from '@/lib/auth/account'
+import { toErrorResponse } from '@/lib/auth/account'
+import { requirePermission } from '@/lib/saas/authz'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
 import {
   loadStepsTree,
@@ -41,7 +42,7 @@ export async function GET(
   // floor) but is still account-scoped.
   let accountId: string
   try {
-    const ctx = await getCurrentAccount()
+    const ctx = await requirePermission('automations.view')
     accountId = ctx.accountId
   } catch (err) {
     return toErrorResponse(err)
@@ -73,7 +74,7 @@ export async function PATCH(
   // which bypasses RLS, so enforce the role here.
   let accountId: string
   try {
-    const ctx = await requireRole('agent')
+    const ctx = await requirePermission('automations.manage')
     accountId = ctx.accountId
   } catch (err) {
     return toErrorResponse(err)
@@ -161,7 +162,7 @@ export async function DELETE(
   // client below bypasses the agent-gated automations_delete RLS).
   let accountId: string
   try {
-    const ctx = await requireRole('agent')
+    const ctx = await requirePermission('automations.manage')
     accountId = ctx.accountId
   } catch (err) {
     return toErrorResponse(err)

@@ -88,8 +88,8 @@ const navItems: NavItem[] = [
   { href: "/contacts", labelKey: "contacts", icon: Users, permission: "contacts.view" },
   { href: "/broadcasts", labelKey: "broadcasts", icon: Radio, permission: "campaigns.view" },
   { href: "/automations", labelKey: "automations", icon: Zap, permission: "automations.view" },
-  { href: "/flows", labelKey: "flows", icon: Workflow, beta: true, permission: "automations.view" },
-  { href: "/agents", labelKey: "aiAgents", icon: Bot },
+  { href: "/flows", labelKey: "flows", icon: Workflow, beta: true, permission: "flows.view" },
+  { href: "/agents", labelKey: "aiAgents", icon: Bot, permission: "ai.view" },
 ];
 
 const bottomNavItems = [
@@ -149,11 +149,11 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
 
   const navLinkClass = (isActive: boolean) =>
     cn(
-      "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors lg:py-1.5",
+      "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors lg:py-1.5",
       collapsed && "lg:justify-center lg:px-0",
       isActive
-        ? "bg-primary/10 text-primary"
-        : "text-muted-foreground hover:bg-muted hover:text-foreground",
+        ? "bg-primary text-primary-foreground"
+        : "text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
     );
 
   return (
@@ -172,7 +172,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
 
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-40 flex h-full w-60 flex-col border-r border-border bg-sidebar text-sidebar-foreground",
+          "fixed inset-y-0 left-0 z-40 flex h-full w-60 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground",
           "transition-[transform,width] duration-200 ease-out",
           open ? "translate-x-0" : "-translate-x-full",
           "lg:static lg:z-0 lg:translate-x-0",
@@ -182,15 +182,15 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
       >
         <div
           className={cn(
-            "flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-3",
+            "flex h-14 shrink-0 items-center justify-between gap-2 border-b border-sidebar-border px-3",
             collapsed && "lg:justify-center lg:px-2",
           )}
         >
           <Link href="/dashboard" className="flex min-w-0 items-center gap-2">
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-sm font-semibold text-primary">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-sm font-semibold text-primary-foreground">
               {t("title")}
             </span>
-            <span className={cn("truncate text-[15px] font-semibold tracking-tight", collapsed && "lg:hidden")}>
+            <span className={cn("truncate text-[15px] font-semibold tracking-tight text-sidebar-foreground", collapsed && "lg:hidden")}>
               WACRM
             </span>
           </Link>
@@ -198,7 +198,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
             type="button"
             onClick={onClose}
             aria-label={t("closeMenu")}
-            className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground lg:hidden"
+            className="flex h-9 w-9 items-center justify-center rounded-md text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground lg:hidden"
           >
             <X className="h-5 w-5" />
           </button>
@@ -207,7 +207,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
             onClick={toggleCollapsed}
             aria-label={collapsed ? t("expand") : t("collapse")}
             title={collapsed ? t("expand") : t("collapse")}
-            className="hidden h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground lg:flex"
+            className="hidden h-8 w-8 items-center justify-center rounded-md text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground lg:flex"
           >
             {collapsed ? (
               <ChevronRight className="h-4 w-4" />

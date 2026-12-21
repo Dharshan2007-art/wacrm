@@ -21,38 +21,56 @@ export async function GET(request: Request) {
     const { admin } = await requireSuperAdmin();
     const url = new URL(request.url);
     const status = url.searchParams.get("status")?.trim() ?? "";
+    const accountId = url.searchParams.get("accountId")?.trim() ?? "";
+    const planId = url.searchParams.get("planId")?.trim() ?? "";
+    const q = url.searchParams.get("q")?.trim().toLowerCase() ?? "";
     const page = Math.max(1, Number(url.searchParams.get("page") ?? "1") || 1);
     const pageSize = Math.min(
       100,
       Math.max(1, Number(url.searchParams.get("pageSize") ?? "25") || 25),
     );
-    const from = (page - 1) * pageSize;
-    const to = from + pageSize - 1;
 
     let query = admin
       .from("subscriptions")
       .select(
-        "id, account_id, plan_id, status, billing_cycle, trial_start, trial_end, current_period_start, current_period_end, created_at, updated_at, subscription_plans(id, name), accounts(id, name, status)",
-        { count: "exact" },
+        "id, account_id, plan_id, status, billing_cycle, trial_start, trial_end, current_period_start, current_period_end, created_at, updated_at, subscription_plans(id, name, limits, features), accounts(id, name, status)",
       )
-      .order("updated_at", { ascending: false })
-      .range(from, to);
+      .order("updated_at", { ascending: false });
 
     if ((STATUSES as readonly string[]).includes(status)) {
       query = query.eq("status", status);
     }
+    if (UUID_RE.test(accountId)) {
+      query = query.eq("account_id", accountId);
+    }
+    if (UUID_RE.test(planId)) {
+      query = query.eq("plan_id", planId);
+    }
 
-    const { data, error, count } = await query;
+    const { data, error } = await query;
     if (error) {
       console.error("[GET subscriptions]", error);
       return NextResponse.json({ error: "Failed to load subscriptions" }, { status: 500 });
     }
 
+    const allRows = (data ?? []).filter((row) => {
+      if (!q) return true;
+      const acct = Array.isArray(row.accounts) ? row.accounts[0] : row.accounts;
+      const plan = Array.isArray(row.subscription_plans)
+        ? row.subscription_plans[0]
+        : row.subscription_plans;
+      const hay = `${acct?.name ?? ""} ${plan?.name ?? ""} ${row.status ?? ""} ${row.billing_cycle ?? ""}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    const from = (page - 1) * pageSize;
+    const paged = allRows.slice(from, from + pageSize);
+
     return NextResponse.json({
-      subscriptions: data ?? [],
+      subscriptions: paged,
       page,
       pageSize,
-      total: count ?? 0,
+      total: allRows.length,
     });
   } catch (err) {
     return toErrorResponse(err);
@@ -69,6 +87,8 @@ export async function POST(request: Request) {
       status?: unknown;
       billingCycle?: unknown;
       trialDays?: unknown;
+      startDate?: unknown;
+      expiryDate?: unknown;
     } | null;
 
     const accountId = typeof body?.accountId === "string" ? body.accountId : "";
@@ -98,16 +118,32 @@ export async function POST(request: Request) {
       periodEnd.setMonth(periodEnd.getMonth() + 1);
     }
 
+    const parsedStart =
+      typeof body?.startDate === "string" && body.startDate
+        ? new Date(body.startDate)
+        : now;
+    const periodStart = Number.isNaN(parsedStart.getTime()) ? now : parsedStart;
+
+    const parsedExpiry =
+      typeof body?.expiryDate === "string" && body.expiryDate
+        ? new Date(body.expiryDate)
+        : null;
+    const resolvedEnd =
+      parsedExpiry && !Number.isNaN(parsedExpiry.getTime())
+        ? parsedExpiry
+        : status === "trialing"
+          ? trialEnd
+          : periodEnd;
+
     const row = {
       account_id: accountId,
       plan_id: planId,
       status,
       billing_cycle: billingCycle,
-      trial_start: status === "trialing" ? now.toISOString() : null,
-      trial_end: status === "trialing" ? trialEnd.toISOString() : null,
-      current_period_start: now.toISOString(),
-      current_period_end:
-        status === "trialing" ? trialEnd.toISOString() : periodEnd.toISOString(),
+      trial_start: status === "trialing" ? periodStart.toISOString() : null,
+      trial_end: status === "trialing" ? resolvedEnd.toISOString() : null,
+      current_period_start: periodStart.toISOString(),
+      current_period_end: resolvedEnd.toISOString(),
     };
 
     const { data, error } = await admin

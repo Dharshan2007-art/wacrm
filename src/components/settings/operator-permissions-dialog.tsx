@@ -24,9 +24,13 @@ const CATEGORY_LABELS: Record<string, string> = {
   conversations: "Conversations",
   messages: "Messages",
   deals: "Deals",
-  campaigns: "Campaigns",
+  campaigns: "Broadcasts",
   automations: "Automations",
+  flows: "Flows",
+  ai: "AI Agents",
+  templates: "Templates",
   reports: "Reports",
+  settings: "Settings",
   team: "Team",
 };
 

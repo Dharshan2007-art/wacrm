@@ -57,6 +57,26 @@ export async function PATCH(
     if (body.billingCycle === "monthly" || body.billingCycle === "annual") {
       updates.billing_cycle = body.billingCycle;
     }
+    if (typeof body.startDate === "string" && body.startDate) {
+      const d = new Date(body.startDate);
+      if (!Number.isNaN(d.getTime())) updates.current_period_start = d.toISOString();
+    }
+    if (typeof body.expiryDate === "string" && body.expiryDate) {
+      const d = new Date(body.expiryDate);
+      if (!Number.isNaN(d.getTime())) updates.current_period_end = d.toISOString();
+    }
+    if (body.renew === true) {
+      const base = existing.current_period_end
+        ? new Date(Math.max(Date.now(), new Date(existing.current_period_end).getTime()))
+        : new Date();
+      if (existing.billing_cycle === "annual") {
+        base.setFullYear(base.getFullYear() + 1);
+      } else {
+        base.setMonth(base.getMonth() + 1);
+      }
+      updates.current_period_end = base.toISOString();
+      updates.status = "active";
+    }
 
     // Extend trial by N days from max(now, current trial_end)
     if (typeof body.extendTrialDays === "number" && body.extendTrialDays > 0) {

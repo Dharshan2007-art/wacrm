@@ -1,9 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { createClient } from "@/lib/supabase/client";
+import {
+  buildAuthCallbackRedirectUrl,
+  mapAuthEmailError,
+  RESET_EMAIL_COOLDOWN_SECONDS,
+} from "@/lib/auth/email-config";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,30 +27,63 @@ export default function ForgotPasswordPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const inFlightRef = useRef(false);
   const supabase = createClient();
 
-  const handleReset = async (e: React.FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      setCooldownSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldownSeconds]);
+
+  const sendResetEmail = async () => {
+    if (inFlightRef.current || loading || cooldownSeconds > 0) return;
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) return;
+
+    inFlightRef.current = true;
     setError(null);
     setLoading(true);
 
-    // The emailed link returns to /auth/callback, which exchanges it
-    // for a recovery session and forwards to /reset-password (issue
-    // #592). Supabase must allow this origin under Authentication →
-    // URL Configuration → Redirect URLs, or it silently falls back to
-    // its Site URL; see docs/auth-emails.md.
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent("/reset-password")}`,
-    });
+    try {
+      // The emailed link returns to /auth/callback, which exchanges it
+      // for a recovery session and forwards to /reset-password.
+      // Canonical origin resolution prevents team-scoped Vercel aliases
+      // or localhost fallbacks from breaking recovery links.
+      const redirectTo = buildAuthCallbackRedirectUrl("/reset-password");
+      const { error } = await supabase.auth.resetPasswordForEmail(
+        trimmedEmail,
+        { redirectTo },
+      );
 
-    if (error) {
-      setError(error.message);
+      if (error) {
+        const mapped = mapAuthEmailError(error);
+        setError(mapped.userMessage);
+        if (mapped.kind === "rate_limit") {
+          setCooldownSeconds(RESET_EMAIL_COOLDOWN_SECONDS);
+        }
+        return;
+      }
+
+      setSuccess(true);
+      setCooldownSeconds(RESET_EMAIL_COOLDOWN_SECONDS);
+    } catch (err) {
+      const mapped = mapAuthEmailError(
+        err instanceof Error ? { message: err.message } : undefined,
+      );
+      setError(mapped.userMessage);
+    } finally {
+      inFlightRef.current = false;
       setLoading(false);
-      return;
     }
+  };
 
-    setSuccess(true);
-    setLoading(false);
+  const handleReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await sendResetEmail();
   };
 
   if (success) {
@@ -68,7 +106,25 @@ export default function ForgotPasswordPage() {
               })}
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="flex flex-col gap-3">
+            {error && (
+              <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-destructive">
+                {error}
+              </div>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              disabled={loading || cooldownSeconds > 0}
+              onClick={sendResetEmail}
+              className="w-full border-border text-foreground hover:bg-muted disabled:opacity-50"
+            >
+              {loading
+                ? t("sending")
+                : cooldownSeconds > 0
+                  ? `Resend link in ${cooldownSeconds}s`
+                  : "Send another reset link"}
+            </Button>
             <Link href="/login">
               <Button
                 variant="outline"
@@ -120,10 +176,14 @@ export default function ForgotPasswordPage() {
 
             <Button
               type="submit"
-              disabled={loading}
+              disabled={loading || cooldownSeconds > 0}
               className="mt-2 h-10 w-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
-              {loading ? t("sending") : t("sendLink")}
+              {loading
+                ? t("sending")
+                : cooldownSeconds > 0
+                  ? `Wait ${cooldownSeconds}s`
+                  : t("sendLink")}
             </Button>
           </form>
 

@@ -143,6 +143,7 @@ function StatusIcon({
   title?: string | null;
 }) {
   switch (status) {
+    case "queued":
     case "sending":
       return <Clock className="h-3 w-3 text-muted-foreground" />;
     case "sent":

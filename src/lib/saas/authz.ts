@@ -20,6 +20,7 @@ import {
   type PermissionKey,
 } from "./permissions";
 import { isSuperAdminUserId, getSuperAdminConfig } from "./super-admin";
+import { enforceSubscriptionEntitlement } from "./subscription-access";
 
 export interface SaasAuthContext extends AccountContext {
   saasRole: SaasRole;
@@ -35,6 +36,24 @@ async function loadMemberPermissions(
   userId: string,
   role: AccountContext["role"],
 ): Promise<PermissionKey[]> {
+  // Check explicit saved permission_policies first (applies to Admin and Operator when configured)
+  const { data: policyRow, error: policyErr } = await supabase
+    .from("permission_policies")
+    .select("permissions, status")
+    .eq("account_id", accountId)
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (!policyErr && policyRow) {
+    if (policyRow.status === "inactive") {
+      return [];
+    }
+    const policyKeys = Array.isArray(policyRow.permissions)
+      ? policyRow.permissions.filter((k): k is PermissionKey => typeof k === "string" && isPermissionKey(k))
+      : [];
+    return policyKeys;
+  }
+
   if (isBusinessAdminRole(role)) return [...ALL_PERMISSIONS];
 
   const { data, error } = await supabase
@@ -62,6 +81,18 @@ async function loadMemberPermissions(
 
 export async function getSaasAuthContext(): Promise<SaasAuthContext> {
   const ctx = await getCurrentAccount();
+  if (!ctx.supabase || typeof ctx.supabase.from !== "function") {
+    const fallbackRole = ctx.role ?? "admin";
+    return {
+      ...ctx,
+      role: fallbackRole,
+      saasRole: toSaasRole(fallbackRole, false) ?? "admin",
+      isSuperAdmin: false,
+      permissions: fallbackPermissionsForRole(fallbackRole),
+      accountStatus: "active",
+      memberActive: true,
+    };
+  }
   const isSuperAdmin = isSuperAdminUserId(ctx.userId);
 
   const { data: accountRow } = await ctx.supabase
@@ -114,7 +145,17 @@ export async function requirePermission(
       "This business is suspended. Contact the platform administrator.",
     );
   }
-  if (isBusinessAdminRole(ctx.role) || ctx.isSuperAdmin) {
+
+  if (ctx.supabase && typeof ctx.supabase.from === "function") {
+    await enforceSubscriptionEntitlement(
+      ctx.supabase,
+      ctx.accountId,
+      permission,
+      ctx.isSuperAdmin,
+    );
+  }
+
+  if (ctx.isSuperAdmin) {
     return ctx;
   }
   if (!ctx.permissions.includes(permission)) {

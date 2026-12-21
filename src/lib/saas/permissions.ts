@@ -4,12 +4,16 @@
  */
 
 export const PERMISSION_KEYS = [
+  "dashboard.view",
+  "dashboard.advanced",
   "contacts.view",
   "contacts.create",
   "contacts.edit",
   "contacts.delete",
+  "contacts.import",
   "contacts.export",
   "conversations.view",
+  "conversations.reply",
   "conversations.assign",
   "conversations.close",
   "conversations.delete",
@@ -22,12 +26,35 @@ export const PERMISSION_KEYS = [
   "deals.delete",
   "campaigns.view",
   "campaigns.create",
+  "campaigns.edit",
+  "campaigns.delete",
+  "campaigns.send",
   "campaigns.manage",
   "automations.view",
   "automations.create",
+  "automations.edit",
+  "automations.delete",
+  "automations.execute",
   "automations.manage",
+  "flows.view",
+  "flows.create",
+  "flows.edit",
+  "flows.delete",
+  "flows.publish",
+  "flows.manage",
+  "ai.view",
+  "ai.manage",
+  "ai.execute",
+  "templates.view",
+  "templates.create",
+  "templates.edit",
+  "templates.delete",
+  "templates.submit",
+  "templates.manage",
   "reports.view",
   "reports.export",
+  "settings.view",
+  "settings.edit",
   "team.view",
 ] as const;
 
@@ -38,13 +65,18 @@ export function isPermissionKey(value: string): value is PermissionKey {
 }
 
 export type PermissionCategory =
+  | "dashboard"
   | "contacts"
   | "conversations"
   | "messages"
   | "deals"
   | "campaigns"
   | "automations"
+  | "flows"
+  | "ai"
+  | "templates"
   | "reports"
+  | "settings"
   | "team";
 
 export interface PermissionDefinition {
@@ -77,8 +109,16 @@ export const PERMISSION_CATALOGUE: PermissionDefinition[] = [
   { key: "automations.view", name: "View automations", description: "View automation workflows", category: "automations" },
   { key: "automations.create", name: "Create automations", description: "Create automation workflows", category: "automations" },
   { key: "automations.manage", name: "Manage automations", description: "Edit or delete automations", category: "automations" },
+  { key: "flows.view", name: "View flows", description: "View conversation flows", category: "flows" },
+  { key: "flows.create", name: "Create flows", description: "Create conversation flows", category: "flows" },
+  { key: "flows.manage", name: "Manage flows", description: "Edit, activate, or delete flows", category: "flows" },
+  { key: "ai.view", name: "Use AI Assistant", description: "Use AI drafts and playground", category: "ai" },
+  { key: "ai.manage", name: "Manage AI settings", description: "Configure AI provider and knowledge base", category: "ai" },
+  { key: "templates.view", name: "View templates", description: "View WhatsApp message templates", category: "templates" },
+  { key: "templates.manage", name: "Manage templates", description: "Submit, edit, or delete templates", category: "templates" },
   { key: "reports.view", name: "View reports", description: "View dashboard reports", category: "reports" },
   { key: "reports.export", name: "Export reports", description: "Export report data", category: "reports" },
+  { key: "settings.view", name: "View settings", description: "Access workspace settings", category: "settings" },
   { key: "team.view", name: "View team", description: "See teammates on the account", category: "team" },
 ];
 
@@ -96,6 +136,9 @@ export const DEFAULT_OPERATOR_PERMISSIONS: PermissionKey[] = [
   "deals.create",
   "deals.edit",
   "campaigns.view",
+  "flows.view",
+  "ai.view",
+  "templates.view",
   "reports.view",
   "team.view",
 ];
@@ -124,6 +167,8 @@ export function fallbackPermissionsForRole(
       "deals.view",
       "campaigns.view",
       "automations.view",
+      "flows.view",
+      "templates.view",
       "reports.view",
       "team.view",
     ];

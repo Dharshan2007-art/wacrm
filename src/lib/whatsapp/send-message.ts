@@ -27,8 +27,10 @@ import {
   sendMediaMessage,
   sendInteractiveButtons,
   sendInteractiveList,
+  MetaApiError,
   type MediaKind,
 } from '@/lib/whatsapp/meta-api';
+import { explainMetaSendError } from '@/lib/whatsapp/meta-error-explain';
 import {
   validateInteractivePayload,
   interactivePayloadPreviewText,
@@ -271,7 +273,32 @@ export async function sendMessageToConversation(
     );
   }
 
-  const accessToken = decrypt(config.access_token);
+  if (!config.phone_number_id || !String(config.phone_number_id).trim()) {
+    throw new SendMessageError(
+      'phone_number_id_missing',
+      'Phone Number ID is missing. Update your WhatsApp configuration in Settings.',
+      400
+    );
+  }
+
+  if (!config.access_token || !String(config.access_token).trim()) {
+    throw new SendMessageError(
+      'invalid_access_token',
+      'WhatsApp access token is missing. Reconnect WhatsApp in Settings.',
+      400
+    );
+  }
+
+  let accessToken: string;
+  try {
+    accessToken = decrypt(config.access_token);
+  } catch {
+    throw new SendMessageError(
+      'invalid_access_token',
+      'WhatsApp access token could not be decrypted. Reconnect WhatsApp in Settings.',
+      400
+    );
+  }
 
   // Self-heal legacy CBC ciphertexts. Fire-and-forget; idempotent.
   if (isLegacyFormat(config.access_token)) {
@@ -428,7 +455,10 @@ export async function sendMessageToConversation(
         break;
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        if (!isRecipientNotAllowedError(message)) {
+        const isNotAllowed =
+          (err instanceof MetaApiError && err.code === 131030) ||
+          isRecipientNotAllowedError(message);
+        if (!isNotAllowed) {
           throw err;
         }
         lastError = err;
@@ -440,10 +470,9 @@ export async function sendMessageToConversation(
 
     if (lastError) throw lastError;
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : 'Unknown Meta API error';
-    console.error('[send-message] Meta send failed for all variants:', message);
-    throw new SendMessageError('meta_error', `Meta API error: ${message}`, 502);
+    const explained = explainMetaSendError(err);
+    console.error('[send-message] Meta send failed:', explained.code, explained.message);
+    throw new SendMessageError(explained.code, explained.message, explained.status);
   }
 
   if (hasValidPhone && workingPhone !== sanitizedPhone) {

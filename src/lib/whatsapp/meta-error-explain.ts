@@ -338,3 +338,127 @@ export function metaErrorPayload(x: MetaErrorExplanation): {
     message: x.metaMessage,
   }
 }
+
+export interface MetaSendErrorResult {
+  code: string
+  message: string
+  status: number
+}
+
+const TEMPLATE_ERROR_CODES = new Set([132000, 132001, 132005, 132007, 132012, 132015, 132016, 132068, 132069])
+
+/**
+ * Translate a Meta Graph API failure during outbound message sending into
+ * a structured machine `code`, safe user-facing `message`, and HTTP `status`.
+ */
+export function explainMetaSendError(err: unknown): MetaSendErrorResult {
+  if (err instanceof DOMException && err.name === 'TimeoutError') {
+    return {
+      code: 'meta_timeout',
+      message: 'Meta Graph API request timed out. Please try again.',
+      status: 504,
+    }
+  }
+  if (!isMetaErrorLike(err)) {
+    const raw = err instanceof Error ? err.message : 'Unknown Meta API error'
+    return {
+      code: 'meta_error',
+      message: `Meta API error: ${raw}`,
+      status: 502,
+    }
+  }
+
+  const code = err.code ?? null
+  const subcode = err.subcode ?? null
+  const trace = err.fbtraceId ? ` (Trace ${err.fbtraceId})` : ''
+  const detail = err.details ? ` — ${err.details}` : ''
+
+  if (code === 190 || (code === null && err.type === 'OAuthException')) {
+    return {
+      code: 'invalid_access_token',
+      message:
+        subcode === 463
+          ? 'WhatsApp access token has expired. Update your System User token in Settings → WhatsApp.'
+          : 'Invalid WhatsApp access token. Reconnect WhatsApp in Settings → WhatsApp.',
+      status: 400,
+    }
+  }
+
+  if (code === 10 || (code !== null && code >= 200 && code <= 299) || code === 131005) {
+    return {
+      code: 'meta_permission_denied',
+      message:
+        'Meta API permission denied. Ensure your System User has whatsapp_business_messaging permission.',
+      status: 403,
+    }
+  }
+
+  if (code === 131030) {
+    return {
+      code: 'recipient_not_allowed',
+      message:
+        'Recipient number is invalid or not in the Meta WhatsApp allowed test list.',
+      status: 400,
+    }
+  }
+
+  if (code === 131026) {
+    return {
+      code: 'recipient_invalid',
+      message: 'Message undeliverable: recipient phone number is not on WhatsApp.',
+      status: 400,
+    }
+  }
+
+  if (code === 131047) {
+    return {
+      code: 'window_expired',
+      message:
+        'The 24-hour customer service window has expired. Send an approved template message instead.',
+      status: 400,
+    }
+  }
+
+  if (code !== null && TEMPLATE_ERROR_CODES.has(code)) {
+    return {
+      code: 'template_invalid',
+      message: `Template rejected by Meta: ${err.message}${detail}`,
+      status: 400,
+    }
+  }
+
+  if (
+    code === 33 ||
+    (code === 100 && subcode === 33) ||
+    (code === 100 && /phone_number_id|unsupported post/i.test(err.message))
+  ) {
+    return {
+      code: 'phone_number_id_missing',
+      message:
+        'Phone Number ID is missing or invalid in your WhatsApp configuration.',
+      status: 400,
+    }
+  }
+
+  if (code !== null && RATE_LIMIT_CODES.has(code)) {
+    return {
+      code: 'rate_limit',
+      message: 'Meta rate limit reached. Please wait a moment and try again.',
+      status: 429,
+    }
+  }
+
+  if (code !== null && TEMPORARY_CODES.has(code)) {
+    return {
+      code: 'meta_service_error',
+      message: `Meta service temporarily unavailable (${code}). Please retry shortly.${trace}`,
+      status: 502,
+    }
+  }
+
+  return {
+    code: 'meta_error',
+    message: `Meta API error: ${err.message}${detail}${trace}`,
+    status: err.httpStatus && err.httpStatus >= 400 && err.httpStatus < 500 ? 400 : 502,
+  }
+}

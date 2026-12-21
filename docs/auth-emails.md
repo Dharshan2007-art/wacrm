@@ -1,129 +1,83 @@
-# Auth emails: confirmation and password-reset links
+# Auth Emails & Resend Custom SMTP Guide
 
-wacrm uses Supabase Auth for sign-up, sign-in and password reset. Two
-of those flows send an email with a link, and the link has to come back
-to **your** deployment. This page explains how the app asks for that,
-what Supabase needs to be told for it to comply, and what the symptoms
-look like when it isn't.
+WACRM uses **Supabase Auth** for sign-up confirmation, password recovery, and admin-invited users, backed by **Resend Custom SMTP** in production.
 
-## What the app does
+> **Why Custom SMTP is required:** Supabase's built-in default mailer is capped at a very low project-wide rate (~2–4 emails/hour) and triggers `"email rate limit exceeded"` (`over_email_send_rate_limit`) during normal password-reset usage. Configuring Resend Custom SMTP removes that bottleneck.
 
-Every emailed link is asked to return to the app's own origin at
-`/auth/callback`, which exchanges the link for a session and then
-forwards to the page the flow needs:
+---
 
-| Flow | Started from | Link returns to |
-|---|---|---|
-| Email confirmation after sign-up | `/signup` | `/auth/callback?next=/dashboard` (or `/join/<token>` when signing up from an invite) |
-| Password reset | `/forgot-password` | `/auth/callback?next=/reset-password` |
+## 1. Canonical Production URL & Vercel Configuration
 
-"The app's own origin" is the origin the browser loaded the page from
-(`window.location.origin`) — `https://crm.example.com` in production,
-`http://localhost:3000` in local dev. No environment variable is
-involved.
+- **Canonical public production URL:** `https://wacrm-glvr.vercel.app`
+- **Do not use:** `https://wacrm-glvr-mddharshan05-6052.vercel.app` (team-scoped Vercel deployment alias that can trigger Vercel Deployment Protection login screens instead of opening `/auth/callback`).
 
-`/auth/callback` accepts both link shapes Supabase can produce — the
-default `?code=` (PKCE) and `?token_hash=&type=` from a customised
-template — validates `next` so it can only point at a same-origin path,
-and redirects with a *relative* `Location`, so it works unchanged
-behind Cloudflare Tunnel, nginx, Hostinger, Vercel or any other proxy.
+In **Vercel → Project Settings → Environment Variables** (Production):
+- Set `NEXT_PUBLIC_SITE_URL=https://wacrm-glvr.vercel.app`
 
-## What Supabase needs
+In code, `src/lib/auth/email-config.ts` (`getCanonicalAuthOrigin` & `buildAuthCallbackRedirectUrl`) automatically canonicalizes the team-scoped alias to `https://wacrm-glvr.vercel.app`, ignores leftover `localhost` env values when served on a public domain, and rejects open-redirect targets via `safeNextPath`.
 
-Supabase only honours a requested redirect when it matches its
-**Redirect URLs** allow-list. Otherwise it **silently falls back to the
-Site URL**, whose default is `http://localhost:3000`. That fallback is
-the whole story behind "the confirmation link points at localhost".
+---
 
-### Hosted Supabase (supabase.com)
+## 2. Resend Account, Domain Verification & API Key
 
-Dashboard → **Authentication → URL Configuration**:
+1. Sign in to [Resend](https://resend.com/profile).
+2. Go to **Domains → Add Domain** and enter your sending domain (e.g., `mail.yourdomain.com`).
+3. Add the DNS records Resend provides at your DNS provider:
+   - **SPF (`TXT` record)** — authorizes Resend to send on behalf of your domain.
+   - **DKIM (`TXT` / `CNAME` records)** — cryptographically signs outbound emails.
+   - **MX / Return-Path** (if shown by Resend for bounce handling).
+4. Wait until Resend shows **Verified** for the domain.
+5. Go to **API Keys → Create API Key**:
+   - Name: `wacrm-supabase-smtp`
+   - Permission: **Sending access** (scoped to your verified domain if desired)
+   - Copy the `re_...` key immediately. **Never commit this key to Git or put it in `NEXT_PUBLIC_*` env vars.**
 
-1. **Site URL** — your production origin, e.g. `https://crm.example.com`.
-2. **Redirect URLs** — add a wildcard for every origin the app runs on:
+---
 
+## 3. Supabase Custom SMTP Settings
+
+In **Supabase Dashboard → Project Settings → Authentication → SMTP Settings**:
+
+1. Enable **Custom SMTP**.
+2. Enter the official Resend SMTP settings:
+   - **Sender email:** your verified sender address (e.g. `no-reply@mail.yourdomain.com`)
+   - **Sender name:** `WACRM`
+   - **Host:** `smtp.resend.com`
+   - **Port number:** `465` (SSL/TLS)
+   - **Username:** `resend`
+   - **Password:** `<your Resend API key>`
+3. Save changes.
+
+---
+
+## 4. Supabase URL Configuration
+
+In **Supabase Dashboard → Authentication → URL Configuration**:
+
+1. **Site URL:** `https://wacrm-glvr.vercel.app`
+2. **Redirect URLs:** add:
    ```text
-   https://crm.example.com/**
+   https://wacrm-glvr.vercel.app/**
    http://localhost:3000/**
    ```
+   The `/**` wildcard is required so `/auth/callback?next=/reset-password` and `/auth/callback?next=/dashboard` are accepted.
 
-   The `/**` matters: the app's redirect carries a path and a query
-   string (`/auth/callback?next=…`), which a bare origin entry does not
-   match.
+---
 
-Changes take effect immediately, but an email that was already sent
-keeps the link it was sent with — request a fresh one to test.
+## 5. WACRM Branded Email Templates
 
-### Self-hosted Supabase (Docker)
+Responsive, device-independent (`token_hash`) HTML templates are stored in:
+- `docs/email-templates/reset-password.html` (**Reset Password** — subject: `Reset your WACRM password`)
+- `docs/email-templates/confirm-signup.html` (**Confirm Signup** — subject: `Confirm your WACRM email`)
+- `docs/email-templates/invite-user.html` (**Invite User** — subject: `You're invited to WACRM`)
 
-The Studio page under **Authentication → URL Configuration does not
-persist settings** on a self-hosted stack; the auth service (GoTrue)
-reads them from its environment. In the `.env` next to your
-`docker-compose.yml`:
+Copy each template's HTML into **Supabase Dashboard → Authentication → Email Templates**.
+All templates use `{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=...` so links work even if opened in a different browser/device from the one that requested them.
 
-```env
-SITE_URL=https://crm.example.com
-ADDITIONAL_REDIRECT_URLS=https://crm.example.com/**,http://localhost:3000/**
-```
+---
 
-(Older setups name these `GOTRUE_SITE_URL` and `GOTRUE_URI_ALLOW_LIST`.)
-Restart the auth container afterwards. A self-hosted stack whose `.env`
-still has the example `SITE_URL=http://localhost:3000` produces exactly
-the symptom in [issue #595](https://github.com/ArnasDon/wacrm/issues/595).
+## 6. Architecture & Future Upgrades
 
-### Local Supabase CLI (`supabase start`)
-
-`supabase/config.toml` in this repo exists only for the migration CI
-job and deliberately carries no `[auth]` section. If you run the local
-stack, add:
-
-```toml
-[auth]
-site_url = "http://localhost:3000"
-additional_redirect_urls = ["http://localhost:3000/**"]
-```
-
-## Opening the link on another device
-
-The default flow is PKCE: the browser that *requested* the email holds
-a one-time code verifier in a cookie, and `/auth/callback` needs it to
-complete the exchange. Open the link on a different device or browser
-and the callback lands on `/login` with a message saying the link
-couldn't be used. Two things to know:
-
-- **Email confirmation still succeeded.** Supabase verified the address
-  before redirecting; the user can simply sign in.
-- **Password reset must be finished in the same browser** it was
-  requested from — or request a new link there.
-
-To make links device-independent, switch the Supabase email templates
-(**Authentication → Email Templates**) to the token-hash form, which
-`/auth/callback` also accepts:
-
-```html
-<!-- Confirm signup -->
-<a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=email&next=/dashboard">Confirm your email</a>
-
-<!-- Reset password -->
-<a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password">Reset your password</a>
-```
-
-These links are built from the **Site URL**, so that setting must be
-your production origin.
-
-## Symptoms → causes
-
-| You see | Likely cause |
-|---|---|
-| Link in the email is `http://localhost:3000…` in production | Site URL still at its default and/or your origin missing from Redirect URLs (see above). On self-hosted: `SITE_URL` in the Docker `.env`. |
-| Link points at the right domain but a 404 | You're on a build older than the one that added `/auth/callback` and `/reset-password`. Update your fork. |
-| `/login` says the link expired | Links are single-use and time-limited (Supabase default: 1 hour for recovery). Request a new one. |
-| `/login` says the link couldn't be used | Opened in a different browser than the one that requested it (PKCE), or already used. See the section above. |
-| Link works on localhost but not through a tunnel/proxy | Should not happen — the callback redirects with a relative `Location`. Check that your proxy forwards the `/auth/callback` path and its query string untouched. |
-
-## Related
-
-- Invite links (`/join/<token>`) are generated by the app, not by
-  Supabase — see `NEXT_PUBLIC_SITE_URL` and `ALLOWED_INVITE_HOSTS` in
-  `.env.example`.
-- Sign-in itself (`/login`) never involves an emailed link.
+- **Separation of concerns:** Auth emails go exclusively through Supabase Auth + Custom SMTP (`src/lib/auth/email-config.ts`, `/auth/callback`, `/reset-password`). WhatsApp Cloud API delivery (`src/lib/whatsapp/send-message.ts`) has zero dependency on Resend.
+- **Upgrading Resend plan:** Upgrading from Resend Free (100 emails/day, 3,000/month) to Pro requires zero code changes — only updating your Resend plan in the Resend dashboard (or rotating the SMTP API key in Supabase).
+- **Delivery states:** Client submission acceptance (`resetPasswordForEmail` / `signUp` returning no error) means Supabase accepted the request; actual inbox delivery/bounces are tracked in the Resend dashboard logs/webhooks.

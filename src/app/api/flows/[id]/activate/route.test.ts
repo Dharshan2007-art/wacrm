@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/auth/account', () => ({
+  getCurrentAccount: vi.fn(async () => ({ accountId: 'acct-1', role: 'admin' })),
   requireRole: vi.fn(async () => ({ accountId: 'acct-1' })),
   toErrorResponse: vi.fn(() => Response.json({ error: 'auth failed' }, { status: 403 })),
 }))
@@ -25,7 +26,7 @@ vi.mock('@/lib/supabase/server', async () => {
   }
 })
 
-import { requireRole } from '@/lib/auth/account'
+import { getCurrentAccount } from '@/lib/auth/account'
 import { POST } from './route'
 
 function setStatus(status: string) {
@@ -64,7 +65,7 @@ describe('POST /api/flows/[id]/activate', () => {
   })
 
   it('leaves another account\'s flow and runs untouched', async () => {
-    vi.mocked(requireRole).mockResolvedValueOnce({ accountId: 'acct-2' } as never)
+    vi.mocked(getCurrentAccount).mockResolvedValueOnce({ accountId: 'acct-2', role: 'admin' } as never)
     await setStatus('archived')
     expect(h.tables.flows[0]).toMatchObject({ status: 'active' })
     expect(runById('run-live')).toMatchObject({ status: 'active' })
