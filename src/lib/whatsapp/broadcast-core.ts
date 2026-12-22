@@ -18,7 +18,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { sendTemplateMessage } from '@/lib/whatsapp/meta-api';
+import { sendTemplateMessage, MetaApiError } from '@/lib/whatsapp/meta-api';
 import { decrypt } from '@/lib/whatsapp/encryption';
 import {
   parseInternationalPhone,
@@ -262,36 +262,92 @@ export async function createBroadcast(
  * here — only the terminal `status` — otherwise a manual value would
  * race and clobber the trigger-maintained counts.
  */
+const MAX_TRANSIENT_ATTEMPTS = 3;
+const BASE_BACKOFF_MS = 1_000;
+const MAX_BACKOFF_MS = 15_000;
+
+export function isTransientMetaSendError(error: unknown): boolean {
+  if (error instanceof MetaApiError) {
+    if (error.httpStatus === 429 || error.httpStatus >= 500) return true;
+    // Meta transient / rate-limit error codes
+    if (error.code === 4 || error.code === 17 || error.code === 80007 || error.code === 130429 || error.code === 131056) {
+      return true;
+    }
+    return false;
+  }
+  const msg = error instanceof Error ? error.message.toLowerCase() : '';
+  return /rate limit|too many requests|timeout|temporarily unavailable|econnreset|fetch failed/.test(msg);
+}
+
+export function computeRetryDelayMs(
+  attempt: number,
+  retryAfterSeconds: number | null = null,
+  randomFn: () => number = Math.random,
+): number {
+  if (retryAfterSeconds && retryAfterSeconds > 0) {
+    return Math.min(retryAfterSeconds * 1000, 60_000);
+  }
+  const exp = Math.min(BASE_BACKOFF_MS * 2 ** Math.max(0, attempt - 1), MAX_BACKOFF_MS);
+  const jitter = Math.floor(randomFn() * 350);
+  return exp + jitter;
+}
+
 export async function deliverBroadcast(
   db: SupabaseClient,
-  plan: BroadcastPlan
+  plan: BroadcastPlan,
+  options?: { sleep?: (ms: number) => Promise<void> }
 ): Promise<void> {
-  for (const recipient of plan.planned) {
+  const sleep =
+    options?.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
+
+  for (let idx = 0; idx < plan.planned.length; idx += 1) {
+    // Respect pause / cancellation between recipients
+    if (idx === 0 || idx % 10 === 0) {
+      const { data: bState } = await db
+        .from('broadcasts')
+        .select('status')
+        .eq('id', plan.broadcastId)
+        .maybeSingle();
+      if (bState?.status === 'paused' || bState?.status === 'cancelled') {
+        return;
+      }
+    }
+
+    const recipient = plan.planned[idx];
     const variants = phoneVariants(recipient.phone);
     let sentMessageId: string | null = null;
     let lastError: string | null = null;
 
     for (const variant of variants) {
-      try {
-        const result = await sendTemplateMessage({
-          phoneNumberId: plan.phoneNumberId,
-          accessToken: plan.accessToken,
-          to: variant,
-          accountId: plan.accountId,
-          templateName: plan.templateName,
-          language: plan.templateLanguage,
-          template: plan.templateRow ?? undefined,
-          params: recipient.params,
-        });
-        sentMessageId = result.messageId;
-        lastError = null;
-        break;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error';
-        lastError = message;
-        // Only a "recipient not allowed" error is worth another variant.
-        if (!isRecipientNotAllowedError(message)) break;
+      for (let attempt = 1; attempt <= MAX_TRANSIENT_ATTEMPTS; attempt += 1) {
+        try {
+          const result = await sendTemplateMessage({
+            phoneNumberId: plan.phoneNumberId,
+            accessToken: plan.accessToken,
+            to: variant,
+            accountId: plan.accountId,
+            templateName: plan.templateName,
+            language: plan.templateLanguage,
+            template: plan.templateRow ?? undefined,
+            params: recipient.params,
+          });
+          sentMessageId = result.messageId;
+          lastError = null;
+          break;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Unknown error';
+          lastError = message;
+          if (isTransientMetaSendError(error) && attempt < MAX_TRANSIENT_ATTEMPTS) {
+            const retryAfter = error instanceof MetaApiError ? error.retryAfterSeconds : null;
+            await sleep(computeRetryDelayMs(attempt, retryAfter));
+            continue;
+          }
+          // Only a "recipient not allowed" error is worth another phone variant.
+          if (!isRecipientNotAllowedError(message)) break;
+          break;
+        }
       }
+      if (sentMessageId) break;
     }
 
     if (sentMessageId) {

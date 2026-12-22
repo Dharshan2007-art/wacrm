@@ -81,6 +81,7 @@ export class MetaApiError extends Error {
   readonly httpStatus: number
   /** `error.error_data.details` — WhatsApp endpoints put the useful text here. */
   readonly details: string | null
+  readonly retryAfterSeconds: number | null
 
   constructor(
     message: string,
@@ -91,6 +92,7 @@ export class MetaApiError extends Error {
       fbtraceId?: string | null
       httpStatus: number
       details?: string | null
+      retryAfterSeconds?: number | null
     },
   ) {
     super(message)
@@ -101,6 +103,7 @@ export class MetaApiError extends Error {
     this.fbtraceId = fields.fbtraceId ?? null
     this.httpStatus = fields.httpStatus
     this.details = fields.details ?? null
+    this.retryAfterSeconds = fields.retryAfterSeconds ?? null
   }
 }
 
@@ -111,6 +114,12 @@ export class MetaApiError extends Error {
 async function readMetaError(response: Response, fallback: string): Promise<MetaApiError> {
   let message = fallback
   let envelope: MetaErrorResponse['error'] | undefined
+  const rawRetryAfter = response.headers?.get?.('retry-after') ?? null
+  const parsedRetryAfter = rawRetryAfter ? Number(rawRetryAfter) : NaN
+  const retryAfterSeconds =
+    Number.isFinite(parsedRetryAfter) && parsedRetryAfter > 0
+      ? Math.ceil(parsedRetryAfter)
+      : null
   try {
     const data = (await response.json()) as MetaErrorResponse
     envelope = data.error
@@ -125,6 +134,7 @@ async function readMetaError(response: Response, fallback: string): Promise<Meta
     fbtraceId: envelope?.fbtrace_id ?? null,
     httpStatus: response.status,
     details: envelope?.error_data?.details ?? null,
+    retryAfterSeconds,
   })
 }
 

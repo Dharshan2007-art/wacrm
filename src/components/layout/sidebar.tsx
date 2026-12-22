@@ -23,7 +23,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   Bell,
-  Bot,
   ChevronLeft,
   ChevronRight,
   Crown,
@@ -38,9 +37,7 @@ import {
   UserCog,
   Users,
   UsersRound,
-  Workflow,
   X,
-  Zap,
 } from "lucide-react";
 
 const SIDEBAR_COLLAPSED_KEY = "wacrm.sidebar.collapsed";
@@ -87,9 +84,6 @@ const navItems: NavItem[] = [
   { href: "/notifications", labelKey: "notifications", icon: Bell },
   { href: "/contacts", labelKey: "contacts", icon: Users, permission: "contacts.view" },
   { href: "/broadcasts", labelKey: "broadcasts", icon: Radio, permission: "campaigns.view" },
-  { href: "/automations", labelKey: "automations", icon: Zap, permission: "automations.view" },
-  { href: "/flows", labelKey: "flows", icon: Workflow, beta: true, permission: "flows.view" },
-  { href: "/agents", labelKey: "aiAgents", icon: Bot, permission: "ai.view" },
 ];
 
 const bottomNavItems = [

@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { createClient } from "@/lib/supabase/client";
+import { safeNextPath } from "@/lib/auth/callback";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -77,9 +78,30 @@ function LoginPageInner() {
     // back to /login — which looks like the page "just refreshing"
     // instead of signing in (issue #365). Mirrors the deliberate full
     // reload the invite-accept flow already uses in join/[token].
-    const destination = inviteToken
-      ? `/join/${encodeURIComponent(inviteToken)}`
-      : "/dashboard";
+    if (inviteToken) {
+      window.location.href = `/join/${encodeURIComponent(inviteToken)}`;
+      return;
+    }
+
+    const requestedNext = searchParams.get("next");
+    let destination = requestedNext ? safeNextPath(requestedNext) : "/dashboard";
+
+    if (!requestedNext) {
+      try {
+        const ctxRes = await fetch("/api/me/context", { cache: "no-store" });
+        if (ctxRes.ok) {
+          const ctxJson = (await ctxRes.json().catch(() => null)) as
+            | { isSuperAdmin?: boolean }
+            | null;
+          if (ctxJson?.isSuperAdmin === true) {
+            destination = "/super-admin";
+          }
+        }
+      } catch {
+        // Fall back to /dashboard if context lookup fails; middleware still enforces gates.
+      }
+    }
+
     window.location.href = destination;
   };
 
