@@ -28,6 +28,7 @@ import {
 } from "@/lib/auth/invitations";
 import { isAccountRole } from "@/lib/auth/roles";
 import { writeAuditLog } from "@/lib/saas/audit";
+import { requireSuperAdmin } from "@/lib/saas/authz";
 import { canAddOperator } from "@/lib/saas/entitlements";
 import { DEFAULT_OPERATOR_PERMISSIONS } from "@/lib/saas/permissions";
 import {
@@ -172,6 +173,8 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    // Only Platform Super Admin may create new platform user invitations
+    const superAdmin = await requireSuperAdmin();
     const ctx = await requireRole("admin");
 
     // 30/min per user. The Members tab is a clicks-only UI so any
@@ -179,7 +182,7 @@ export async function POST(request: Request) {
     // a script run in a loop or a compromised admin session from
     // flooding `account_invitations` with rows.
     const limit = checkRateLimit(
-      `admin:inviteCreate:${ctx.userId}`,
+      `admin:inviteCreate:${superAdmin.userId}`,
       RATE_LIMITS.adminAction,
     );
     if (!limit.success) return rateLimitResponse(limit);

@@ -9,14 +9,13 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
-  CreditCard,
   FileBarChart2,
-  Gauge,
   LayoutDashboard,
   Menu,
   Settings,
   ShieldCheck,
   UserPlus,
+  Users,
   X,
 } from "lucide-react";
 
@@ -38,30 +37,19 @@ const NAV_GROUPS: NavGroup[] = [
     label: "Platform",
     items: [
       { href: "/super-admin", label: "Overview", icon: LayoutDashboard, exact: true },
-      { href: "/super-admin/businesses", label: "Businesses", icon: Building2 },
+      { href: "/super-admin/businesses", label: "Business Management", icon: Building2 },
       { href: "/super-admin/users", label: "Add New User", icon: UserPlus },
+      { href: "/super-admin/user-management", label: "User Management", icon: Users },
       { href: "/super-admin/permissions", label: "Permission & Policy", icon: ShieldCheck },
+      { href: "/super-admin/subscriptions", label: "Subscription Management", icon: ClipboardList },
     ],
   },
   {
-    label: "Revenue",
+    label: "Monitoring & System",
     items: [
-      { href: "/super-admin/plans", label: "Plans", icon: CreditCard },
-      { href: "/super-admin/subscriptions", label: "Subscriptions", icon: ClipboardList },
-    ],
-  },
-  {
-    label: "Operations",
-    items: [
-      { href: "/super-admin/usage", label: "Usage & Limits", icon: Gauge },
       { href: "/super-admin/mis-reports", label: "MIS Reports", icon: FileBarChart2 },
-    ],
-  },
-  {
-    label: "System",
-    items: [
       { href: "/super-admin/audit-logs", label: "Audit Logs", icon: Activity },
-      { href: "/super-admin/settings", label: "Settings", icon: Settings },
+      { href: "/super-admin/settings", label: "Platform Settings", icon: Settings },
     ],
   },
 ];

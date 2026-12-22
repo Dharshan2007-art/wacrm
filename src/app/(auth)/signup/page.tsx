@@ -54,6 +54,11 @@ function SignupPageInner() {
     e.preventDefault();
     setError(null);
 
+    if (!inviteToken) {
+      setError("Public registration is disabled. Contact your Platform Super Admin to provision an account.");
+      return;
+    }
+
     if (password !== confirmPassword) {
       setError(t("passwordsMismatch"));
       return;
@@ -140,6 +145,31 @@ function SignupPageInner() {
           </CardContent>
         </Card>
       </>
+    );
+  }
+
+  if (!inviteToken) {
+    return (
+      <Card className="w-full max-w-md border-border bg-card">
+        <CardHeader className="items-center text-center">
+          <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
+            <MessageSquare className="h-6 w-6 text-primary" />
+          </div>
+          <CardTitle className="text-xl text-foreground">
+            Invitation Required
+          </CardTitle>
+          <CardDescription className="text-muted-foreground">
+            Public self-registration is disabled. Accounts are provisioned exclusively by the WACRM Platform Super Admin.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Link href="/login">
+            <Button className="w-full bg-primary text-primary-foreground hover:bg-primary/90">
+              {t("signIn")}
+            </Button>
+          </Link>
+        </CardContent>
+      </Card>
     );
   }
 

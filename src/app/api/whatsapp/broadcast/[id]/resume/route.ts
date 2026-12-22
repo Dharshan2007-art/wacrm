@@ -39,6 +39,7 @@ import {
   RATE_LIMITS,
 } from '@/lib/rate-limit';
 import { getT } from '@/lib/i18n/translate';
+import { writeAuditLog } from '@/lib/saas/audit';
 
 const t = getT('Api');
 
@@ -113,6 +114,21 @@ export async function POST(
       } finally {
         await releaseBroadcastDelivery(admin, id);
       }
+    });
+
+    await writeAuditLog({
+      actorUserId: userId,
+      actorAccountId: accountId,
+      targetAccountId: accountId,
+      action: 'campaign.resumed',
+      resourceType: 'broadcast',
+      resourceId: id,
+      metadata: {
+        scope,
+        resuming: plan.planned.length,
+        remaining,
+        unsendable,
+      },
     });
 
     return NextResponse.json(

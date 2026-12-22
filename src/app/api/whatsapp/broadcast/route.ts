@@ -19,6 +19,7 @@ import {
 } from '@/lib/rate-limit'
 import { getT } from '@/lib/i18n/translate'
 import { stampDashboardBroadcastRecipient } from '@/lib/whatsapp/broadcast-dashboard-persist'
+import { writeAuditLog } from '@/lib/saas/audit'
 
 const t = getT('Api')
 
@@ -285,6 +286,21 @@ export async function POST(request: Request) {
         }
       }
     }
+
+    await writeAuditLog({
+      actorUserId: userId,
+      actorAccountId: accountId,
+      targetAccountId: accountId,
+      action: 'campaign.sent',
+      resourceType: 'broadcast',
+      resourceId: typeof broadcastId === 'string' ? broadcastId : null,
+      metadata: {
+        templateName: template_name,
+        total: recipients.length,
+        sent: sentCount,
+        failed: failedCount,
+      },
+    })
 
     return NextResponse.json({
       success: true,
