@@ -133,11 +133,9 @@ export async function POST(request: Request) {
       );
     }
 
-    const rawRole = typeof body?.role === "string" ? body.role.toLowerCase() : "operator";
-    const role =
-      rawRole === "admin" || rawRole === "operator" || rawRole === "agent" || rawRole === "viewer"
-        ? rawRole
-        : "operator";
+    const rawRole = typeof body?.role === "string" ? body.role.trim().toLowerCase() : "user1";
+    const allowedRoles = new Set(["admin", "user1", "user2", "user3", "user4", "user5", "operator", "agent", "viewer"]);
+    const role = allowedRoles.has(rawRole) ? rawRole : "user1";
     const status = body?.status === "inactive" ? "inactive" : "active";
 
     const permissions: PermissionKey[] = Array.isArray(body?.permissions)

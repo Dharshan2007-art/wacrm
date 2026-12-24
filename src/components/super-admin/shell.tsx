@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
   Activity,
-  Building2,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -37,7 +36,6 @@ const NAV_GROUPS: NavGroup[] = [
     label: "Platform",
     items: [
       { href: "/super-admin", label: "Overview", icon: LayoutDashboard, exact: true },
-      { href: "/super-admin/businesses", label: "Business Management", icon: Building2 },
       { href: "/super-admin/users", label: "Add New User", icon: UserPlus },
       { href: "/super-admin/user-management", label: "User Management", icon: Users },
       { href: "/super-admin/permissions", label: "Permission & Policy", icon: ShieldCheck },

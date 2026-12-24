@@ -6,7 +6,15 @@ import { writeAuditLog } from "@/lib/saas/audit";
 import { requireSuperAdmin } from "@/lib/saas/authz";
 import { getBusinessUserSlotStats } from "@/lib/saas/subscription-access";
 import { DEFAULT_OPERATOR_PERMISSIONS, isPermissionKey, type PermissionKey } from "@/lib/saas/permissions";
-import { isBusinessAdminRole, isOperatorRole, toSaasRole } from "@/lib/saas/roles";
+import {
+  businessRoleToAccountRole,
+  isBusinessAdminRole,
+  isBusinessRole,
+  isOperatorRole,
+  normalizeBusinessRole,
+  ROLE_DEFAULT_PERMISSIONS,
+  toSaasRole,
+} from "@/lib/saas/roles";
 import { isSuperAdminUserId } from "@/lib/saas/super-admin";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -43,7 +51,7 @@ export async function GET(request: Request) {
     let query = admin
       .from("profiles")
       .select(
-        "user_id, full_name, email, account_id, account_role, is_active, created_at, updated_at, avatar_url",
+        "user_id, full_name, email, account_id, account_role, business_role, is_active, created_at, updated_at, avatar_url",
         { count: "exact" },
       )
       .order(sortCol, { ascending: order })
@@ -55,7 +63,9 @@ export async function GET(request: Request) {
     if (accountId) {
       query = query.eq("account_id", accountId);
     }
-    if (role === "owner" || role === "admin" || role === "agent" || role === "viewer") {
+    if (isBusinessRole(role)) {
+      query = query.eq("business_role", role.toLowerCase());
+    } else if (role === "owner" || role === "admin" || role === "agent" || role === "viewer") {
       query = query.eq("account_role", role);
     } else if (role === "admin_saas") {
       query = query.in("account_role", ["owner", "admin"]);
@@ -68,7 +78,26 @@ export async function GET(request: Request) {
       query = query.eq("is_active", false);
     }
 
-    const { data, error, count } = await query;
+    let { data, error, count } = await query;
+    // Graceful fallback if migration 078 is not yet applied
+    if (error && error.message?.includes("business_role")) {
+      let fallbackQuery = admin
+        .from("profiles")
+        .select(
+          "user_id, full_name, email, account_id, account_role, is_active, created_at, updated_at, avatar_url",
+          { count: "exact" },
+        )
+        .order(sortCol, { ascending: order })
+        .range(from, to);
+      if (q) fallbackQuery = fallbackQuery.or(`full_name.ilike.%${q}%,email.ilike.%${q}%`);
+      if (accountId) fallbackQuery = fallbackQuery.eq("account_id", accountId);
+      if (status === "active") fallbackQuery = fallbackQuery.neq("is_active", false);
+      else if (status === "inactive") fallbackQuery = fallbackQuery.eq("is_active", false);
+      const retry = await fallbackQuery;
+      data = retry.data as typeof data;
+      error = retry.error;
+      count = retry.count;
+    }
     if (error) {
       console.error("[GET /api/super-admin/users]", error);
       return NextResponse.json({ error: "Failed to load users" }, { status: 500 });
@@ -96,6 +125,10 @@ export async function GET(request: Request) {
     const users = (data ?? []).map((row) => {
       const isSuper = isSuperAdminUserId(row.user_id);
       const accountRole = row.account_role as "owner" | "admin" | "agent" | "viewer";
+      const businessRole = normalizeBusinessRole(
+        (row as { business_role?: string | null }).business_role,
+        accountRole,
+      );
       const account = row.account_id ? accounts.get(row.account_id) : null;
       return {
         userId: row.user_id,
@@ -105,6 +138,7 @@ export async function GET(request: Request) {
         accountName: account?.name ?? null,
         accountStatus: account?.status ?? null,
         accountRole: row.account_role,
+        businessRole,
         saasRole: toSaasRole(accountRole, isSuper),
         isBusinessAdmin: isBusinessAdminRole(accountRole),
         isOperator: isOperatorRole(accountRole),
@@ -146,9 +180,14 @@ export async function POST(request: Request) {
       typeof body?.location === "string" ? body.location.trim() : "";
     const accountId =
       typeof body?.accountId === "string" ? body.accountId.trim() : "";
-    const rawRole = typeof body?.role === "string" ? body.role.trim().toLowerCase() : "admin";
-    const dbRole = rawRole === "operator" ? "agent" : rawRole;
-    const policyRole = rawRole === "agent" || rawRole === "viewer" ? "operator" : rawRole;
+    const rawRole = typeof body?.role === "string" ? body.role.trim().toLowerCase() : "user1";
+    const resolvedBusinessRole = isBusinessRole(rawRole)
+      ? rawRole
+      : rawRole === "operator" || rawRole === "agent"
+        ? "user1"
+        : rawRole === "viewer"
+          ? "user5"
+          : null;
 
     if (!EMAIL_RE.test(email)) {
       return NextResponse.json({ error: "Valid email is required" }, { status: 400 });
@@ -156,12 +195,15 @@ export async function POST(request: Request) {
     if (!UUID_RE.test(accountId)) {
       return NextResponse.json({ error: "Valid business id is required" }, { status: 400 });
     }
-    if (dbRole !== "admin" && dbRole !== "agent" && dbRole !== "viewer") {
+    if (!resolvedBusinessRole) {
       return NextResponse.json(
-        { error: "Role must be Admin or Operator" },
+        { error: "Role must be Admin, User1, User2, User3, User4, or User5" },
         { status: 400 },
       );
     }
+
+    const dbRole = businessRoleToAccountRole(resolvedBusinessRole);
+    const policyRole = resolvedBusinessRole;
 
     const { data: business } = await admin
       .from("accounts")
@@ -256,14 +298,15 @@ export async function POST(request: Request) {
     let { error: profileErr } = await admin.from("profiles").upsert(
       {
         ...baseProfile,
+        business_role: resolvedBusinessRole,
         ...(mobileNumber ? { mobile_number: mobileNumber } : {}),
         ...(location ? { location } : {}),
       },
       { onConflict: "user_id" },
     );
 
-    // Fallback when 076 columns are not yet migrated
-    if (profileErr && (mobileNumber || location)) {
+    // Fallback when 076/078 columns are not yet migrated
+    if (profileErr) {
       const retry = await admin
         .from("profiles")
         .upsert(baseProfile, { onConflict: "user_id" });
@@ -281,9 +324,7 @@ export async function POST(request: Request) {
     const effectivePermissions =
       requestedPermissions.length > 0
         ? requestedPermissions
-        : isOperatorRole(dbRole)
-          ? DEFAULT_OPERATOR_PERMISSIONS
-          : [];
+        : ROLE_DEFAULT_PERMISSIONS[resolvedBusinessRole] ?? DEFAULT_OPERATOR_PERMISSIONS;
 
     if (effectivePermissions.length > 0) {
       await admin.from("member_permissions").upsert(

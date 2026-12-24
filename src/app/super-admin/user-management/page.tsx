@@ -38,6 +38,7 @@ type UserRow = {
   accountName: string | null;
   accountStatus: string | null;
   accountRole: string;
+  businessRole?: string;
   saasRole: string | null;
   isActive: boolean;
   isSuperAdmin: boolean;
@@ -69,7 +70,7 @@ export default function SuperAdminUserManagementPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [detail, setDetail] = useState<UserRow | null>(null);
-  const [editRole, setEditRole] = useState("agent");
+  const [editRole, setEditRole] = useState("user1");
   const [saving, setSaving] = useState(false);
   const [confirmAccess, setConfirmAccess] = useState<{
     user: UserRow;
@@ -122,7 +123,7 @@ export default function SuperAdminUserManagementPage() {
   }, []);
 
   async function saveRole() {
-    if (!detail || detail.isSuperAdmin || detail.accountRole === "owner") return;
+    if (!detail || detail.isSuperAdmin) return;
     setSaving(true);
     try {
       const res = await fetch(`/api/super-admin/users/${detail.userId}`, {
@@ -214,9 +215,11 @@ export default function SuperAdminUserManagementPage() {
           <Badge variant="outline">
             {u.isSuperAdmin
               ? "Super Admin"
-              : u.accountRole === "admin" || u.accountRole === "owner"
-                ? "Admin"
-                : "Operator"}
+              : u.businessRole
+                ? u.businessRole.charAt(0).toUpperCase() + u.businessRole.slice(1)
+                : u.accountRole === "admin" || u.accountRole === "owner"
+                  ? "Admin"
+                  : "User1"}
           </Badge>
         ),
       },
@@ -251,7 +254,10 @@ export default function SuperAdminUserManagementPage() {
               onClick={() => {
                 setDetail(u);
                 setEditRole(
-                  u.accountRole === "owner" ? "admin" : u.accountRole || "agent",
+                  u.businessRole ??
+                    (u.accountRole === "owner" || u.accountRole === "admin"
+                      ? "admin"
+                      : "user1"),
                 );
               }}
             >
@@ -350,8 +356,11 @@ export default function SuperAdminUserManagementPage() {
               <SelectContent>
                 <SelectItem value="all">All roles</SelectItem>
                 <SelectItem value="admin">Admin</SelectItem>
-                <SelectItem value="agent">Operator</SelectItem>
-                <SelectItem value="owner">Owner</SelectItem>
+                <SelectItem value="user1">User1</SelectItem>
+                <SelectItem value="user2">User2</SelectItem>
+                <SelectItem value="user3">User3</SelectItem>
+                <SelectItem value="user4">User4</SelectItem>
+                <SelectItem value="user5">User5</SelectItem>
               </SelectContent>
             </Select>
             <Select
@@ -422,9 +431,9 @@ export default function SuperAdminUserManagementPage() {
                   <span className="font-medium">{detail.accountName ?? "—"}</span>
                 </div>
               </div>
-              {detail.isSuperAdmin || detail.accountRole === "owner" ? (
+              {detail.isSuperAdmin ? (
                 <p className="text-xs text-muted-foreground">
-                  This protected role cannot be changed here.
+                  Platform Super Admin identity cannot be changed here.
                 </p>
               ) : (
                 <div className="space-y-1.5">
@@ -435,7 +444,11 @@ export default function SuperAdminUserManagementPage() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="admin">Admin</SelectItem>
-                      <SelectItem value="agent">Operator</SelectItem>
+                      <SelectItem value="user1">User1</SelectItem>
+                      <SelectItem value="user2">User2</SelectItem>
+                      <SelectItem value="user3">User3</SelectItem>
+                      <SelectItem value="user4">User4</SelectItem>
+                      <SelectItem value="user5">User5</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -446,7 +459,7 @@ export default function SuperAdminUserManagementPage() {
             <Button variant="outline" onClick={() => setDetail(null)}>
               Close
             </Button>
-            {detail && !detail.isSuperAdmin && detail.accountRole !== "owner" ? (
+            {detail && !detail.isSuperAdmin ? (
               <Button disabled={saving} onClick={saveRole}>
                 {saving ? (
                   <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />

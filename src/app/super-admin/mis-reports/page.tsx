@@ -30,7 +30,6 @@ type ReportTab =
   | "users"
   | "subscriptions"
   | "whatsapp"
-  | "usage"
   | "admin_activity";
 
 const TABS: Array<{ id: ReportTab; label: string }> = [
@@ -38,7 +37,6 @@ const TABS: Array<{ id: ReportTab; label: string }> = [
   { id: "users", label: "Users" },
   { id: "subscriptions", label: "Subscriptions" },
   { id: "whatsapp", label: "WhatsApp Activity" },
-  { id: "usage", label: "Usage & Limits" },
   { id: "admin_activity", label: "Admin Activity" },
 ];
 
@@ -417,47 +415,6 @@ export default function MisReportsPage() {
           },
           { id: "period", header: "Period", cell: (r) => String(r.period ?? "—") },
         ]);
-      case "usage":
-        return withSno([
-          { id: "business", header: "Business", cell: (r) => String(r.business ?? "—") },
-          { id: "plan", header: "Plan", cell: (r) => String(r.plan ?? "—") },
-          {
-            id: "users",
-            header: "Users",
-            cell: (r) => `${r.usersUsed ?? 0} / ${fmtLimit(r.usersAllowed)}`,
-          },
-          {
-            id: "contacts",
-            header: "Contacts",
-            cell: (r) => `${r.contactsUsed ?? 0} / ${fmtLimit(r.contactsAllowed)}`,
-          },
-          {
-            id: "messages",
-            header: "Messages",
-            cell: (r) => `${r.messagesUsed ?? 0} / ${fmtLimit(r.messagesAllowed)}`,
-          },
-          {
-            id: "campaigns",
-            header: "Campaigns",
-            cell: (r) => String(r.campaigns ?? 0),
-          },
-          {
-            id: "automations",
-            header: "Automations",
-            cell: (r) => String(r.automations ?? 0),
-          },
-          {
-            id: "usagePercent",
-            header: "Usage %",
-            className: "tabular-nums",
-            cell: (r) => `${r.usagePercent ?? 0}%`,
-          },
-          {
-            id: "limitStatus",
-            header: "Limit status",
-            cell: (r) => <Badge variant="outline">{String(r.limitStatus)}</Badge>,
-          },
-        ]);
       case "admin_activity":
         return withSno([
           {
@@ -526,12 +483,6 @@ export default function MisReportsPage() {
           { label: "Businesses", value: Number(s.businesses ?? 0) },
           { label: "Sent (page)", value: Number(s.totalSent ?? 0) },
           { label: "Received (page)", value: Number(s.totalReceived ?? 0) },
-        ];
-      case "usage":
-        return [
-          { label: "Businesses", value: Number(s.total ?? 0) },
-          { label: "Approaching", value: Number(s.approaching ?? 0) },
-          { label: "Exceeded", value: Number(s.exceeded ?? 0) },
         ];
       case "admin_activity":
         return [{ label: "Events", value: Number(s.total ?? 0) }];

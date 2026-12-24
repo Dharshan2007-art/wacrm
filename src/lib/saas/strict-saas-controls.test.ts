@@ -38,8 +38,8 @@ describe("SaaS strict user-creation & navigation controls", () => {
 
     expect(shellSource).not.toContain("/super-admin/usage");
     expect(shellSource).not.toContain("Usage & Limits");
+    expect(shellSource).not.toContain("Business Management");
     expect(shellSource).toContain("Overview");
-    expect(shellSource).toContain("Business Management");
     expect(shellSource).toContain("Add New User");
     expect(shellSource).toContain("User Management");
     expect(shellSource).toContain("Permission & Policy");

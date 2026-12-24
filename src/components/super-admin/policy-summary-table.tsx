@@ -220,9 +220,11 @@ export function PolicySummaryTable({
                 const roleLabel =
                   row.role === "admin"
                     ? "Admin"
-                    : row.role === "operator" || row.role === "agent" || row.role === "viewer"
-                      ? "Operator"
-                      : row.role;
+                    : /^user[1-5]$/.test(row.role)
+                      ? row.role.charAt(0).toUpperCase() + row.role.slice(1)
+                      : row.role === "operator" || row.role === "agent" || row.role === "viewer"
+                        ? "User1"
+                        : row.role;
 
                 return (
                   <tr

@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, ShieldCheck } from "lucide-react";
+import { Loader2, RotateCcw, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 
 import { FeaturePermissionsMatrix } from "@/components/super-admin/feature-permissions-matrix";
 import { PolicySummaryTable } from "@/components/super-admin/policy-summary-table";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,6 +18,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { PermissionKey } from "@/lib/saas/permissions";
+import {
+  BUSINESS_ROLE_LABELS,
+  normalizeBusinessRole,
+  ROLE_DEFAULT_PERMISSIONS,
+} from "@/lib/saas/roles";
 
 type BusinessOption = { id: string; name: string; status?: string };
 type UserOption = {
@@ -25,6 +31,7 @@ type UserOption = {
   email: string | null;
   accountId: string | null;
   accountRole: string;
+  businessRole?: string;
   isSuperAdmin: boolean;
 };
 
@@ -34,6 +41,7 @@ export default function SuperAdminPermissionsPage() {
   const [selectedAccountId, setSelectedAccountId] = useState("");
 
   const [users, setUsers] = useState<UserOption[]>([]);
+  const [userSearch, setUserSearch] = useState("");
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState("");
 
@@ -83,22 +91,43 @@ export default function SuperAdminPermissionsPage() {
     void loadBusinessUsers(selectedAccountId);
   }, [selectedAccountId, loadBusinessUsers]);
 
-  // Load existing saved permissions when the target user changes
+  const selectedUser = useMemo(
+    () => users.find((u) => u.userId === selectedUserId) ?? null,
+    [users, selectedUserId],
+  );
+
+  const selectedBusinessRole = useMemo(
+    () =>
+      selectedUser
+        ? normalizeBusinessRole(selectedUser.businessRole, selectedUser.accountRole)
+        : "user1",
+    [selectedUser],
+  );
+
+  const roleDefaults = useMemo(
+    () => ROLE_DEFAULT_PERMISSIONS[selectedBusinessRole] ?? [],
+    [selectedBusinessRole],
+  );
+
+  // Load saved user-specific permissions (or fall back to role defaults)
   useEffect(() => {
     if (!selectedUserId) return;
     let cancelled = false;
     fetch(`/api/super-admin/users/${selectedUserId}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((json) => {
-        if (!cancelled && Array.isArray(json.permissions) && json.permissions.length > 0) {
+        if (cancelled) return;
+        if (Array.isArray(json.permissions) && json.permissions.length > 0) {
           setSelectedPerms(json.permissions as PermissionKey[]);
+        } else {
+          setSelectedPerms([...roleDefaults]);
         }
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [selectedUserId]);
+  }, [selectedUserId, roleDefaults]);
 
   const filteredBusinesses = useMemo(() => {
     const q = businessSearch.trim().toLowerCase();
@@ -106,26 +135,24 @@ export default function SuperAdminPermissionsPage() {
     return businesses.filter((b) => b.name.toLowerCase().includes(q));
   }, [businesses, businessSearch]);
 
-  const selectedUser = useMemo(
-    () => users.find((u) => u.userId === selectedUserId) ?? null,
-    [users, selectedUserId],
-  );
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return users;
+    return users.filter((u) =>
+      `${u.fullName ?? ""} ${u.email ?? ""}`.toLowerCase().includes(q),
+    );
+  }, [users, userSearch]);
 
   async function handleSavePolicy(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedAccountId || !selectedUserId) {
-      toast.error("Select a business and a user to assign this permission policy");
+      toast.error("Select a business and username to save permissions");
       return;
     }
     if (selectedPerms.length === 0) {
       toast.error("Select at least one feature permission");
       return;
     }
-
-    const role =
-      selectedUser?.accountRole === "admin" || selectedUser?.accountRole === "owner"
-        ? "admin"
-        : "operator";
 
     setSaving(true);
     try {
@@ -135,7 +162,7 @@ export default function SuperAdminPermissionsPage() {
         body: JSON.stringify({
           accountId: selectedAccountId,
           userId: selectedUserId,
-          role,
+          role: selectedBusinessRole,
           permissions: selectedPerms,
           status: policyStatus,
         }),
@@ -145,7 +172,7 @@ export default function SuperAdminPermissionsPage() {
         toast.error(json.error || "Failed to save permission policy");
         return;
       }
-      toast.success("Permission policy saved");
+      toast.success("Username & role permission policy saved");
       setRefreshTick((n) => n + 1);
     } finally {
       setSaving(false);
@@ -159,17 +186,32 @@ export default function SuperAdminPermissionsPage() {
           Permission &amp; Policy
         </h1>
         <p className="text-xs text-muted-foreground">
-          Configure granular feature permissions for business Admins and Operators, and manage saved policies enforced on the backend.
+          Select a username to inspect their assigned role, role-based defaults, and configure user-specific permission overrides.
         </p>
       </div>
 
       <form onSubmit={handleSavePolicy} className="space-y-5">
         <div className="rounded-md border border-border bg-card p-5">
-          <div className="mb-4 flex items-center gap-2 border-b border-border pb-3">
-            <ShieldCheck className="h-4 w-4 text-primary" />
-            <h2 className="text-sm font-semibold text-foreground">
-              Assign Permission Policy
-            </h2>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-primary" />
+              <h2 className="text-sm font-semibold text-foreground">
+                Username + Role Permission Policy
+              </h2>
+            </div>
+            {selectedUser ? (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <Badge variant="outline">
+                  Role: {BUSINESS_ROLE_LABELS[selectedBusinessRole]}
+                </Badge>
+                <Badge variant="secondary">
+                  Role Defaults: {roleDefaults.length}
+                </Badge>
+                <Badge variant="default">
+                  Effective: {policyStatus === "inactive" ? 0 : selectedPerms.length}
+                </Badge>
+              </div>
+            ) : null}
           </div>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -202,34 +244,39 @@ export default function SuperAdminPermissionsPage() {
 
             <div className="space-y-1.5">
               <Label className="text-xs font-medium">
-                Target User <span className="text-destructive">*</span>
+                Username <span className="text-destructive">*</span>
               </Label>
+              <Input
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                placeholder="Search username or email..."
+                className="h-8 text-xs"
+              />
               <Select
                 value={selectedUserId}
                 onValueChange={(v) => v && setSelectedUserId(v)}
-                disabled={loadingUsers || users.length === 0}
+                disabled={loadingUsers || filteredUsers.length === 0}
               >
                 <SelectTrigger className="h-9 text-xs">
                   <SelectValue
                     placeholder={
                       loadingUsers
                         ? "Loading users..."
-                        : users.length === 0
-                          ? "No users in business"
-                          : "Select user"
+                        : filteredUsers.length === 0
+                          ? "No matching users"
+                          : "Select username"
                     }
                   />
                 </SelectTrigger>
                 <SelectContent>
-                  {users.map((u) => (
-                    <SelectItem key={u.userId} value={u.userId}>
-                      {u.fullName || u.email} (
-                      {u.accountRole === "admin" || u.accountRole === "owner"
-                        ? "Admin"
-                        : "Operator"}
-                      )
-                    </SelectItem>
-                  ))}
+                  {filteredUsers.map((u) => {
+                    const br = normalizeBusinessRole(u.businessRole, u.accountRole);
+                    return (
+                      <SelectItem key={u.userId} value={u.userId}>
+                        {u.fullName || u.email} ({BUSINESS_ROLE_LABELS[br]})
+                      </SelectItem>
+                    );
+                  })}
                 </SelectContent>
               </Select>
             </div>
@@ -250,6 +297,18 @@ export default function SuperAdminPermissionsPage() {
                   <SelectItem value="inactive">Inactive</SelectItem>
                 </SelectContent>
               </Select>
+              {selectedUser ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-1 h-8 w-full rounded-md text-xs"
+                  onClick={() => setSelectedPerms([...roleDefaults])}
+                >
+                  <RotateCcw className="mr-1.5 h-3 w-3" />
+                  Reset to {BUSINESS_ROLE_LABELS[selectedBusinessRole]} Defaults
+                </Button>
+              ) : null}
             </div>
           </div>
         </div>

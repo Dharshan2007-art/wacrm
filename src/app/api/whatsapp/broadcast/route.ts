@@ -20,6 +20,7 @@ import {
 import { getT } from '@/lib/i18n/translate'
 import { stampDashboardBroadcastRecipient } from '@/lib/whatsapp/broadcast-dashboard-persist'
 import { writeAuditLog } from '@/lib/saas/audit'
+import { isContactMessagingEligible } from '@/lib/whatsapp/consent'
 
 const t = getT('Api')
 
@@ -186,8 +187,44 @@ export async function POST(request: Request) {
     let sentCount = 0
     let failedCount = 0
 
+    // Load opted-out / suppressed phone numbers for this account once
+    const optedOutPhones = new Set<string>()
+    const { data: suppressedRows, error: suppressedErr } = await supabase
+      .from('contacts')
+      .select('phone, consent_status, opted_out_at, suppression_reason')
+      .eq('account_id', accountId)
+    if (!suppressedErr && Array.isArray(suppressedRows)) {
+      for (const row of suppressedRows) {
+        if (!isContactMessagingEligible(row) && typeof row.phone === 'string') {
+          optedOutPhones.add(sanitizePhoneForMeta(row.phone))
+        }
+      }
+    }
+
     for (const recipient of recipients) {
       const sanitized = sanitizePhoneForMeta(recipient.phone)
+
+      if (optedOutPhones.has(sanitized)) {
+        const reason = 'Recipient has opted out or is suppressed'
+        results.push({
+          phone: recipient.phone,
+          status: 'failed',
+          error: reason,
+        })
+        failedCount++
+        if (typeof broadcastId === 'string' && recipient.recipient_id) {
+          await stampDashboardBroadcastRecipient(supabase, {
+            accountId,
+            broadcastId,
+            stamp: {
+              recipientId: recipient.recipient_id,
+              status: 'failed',
+              error: reason,
+            },
+          })
+        }
+        continue
+      }
 
       if (!isValidE164(sanitized)) {
         results.push({

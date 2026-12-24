@@ -37,6 +37,8 @@ import {
   isTemplateWebhookField,
 } from '@/lib/whatsapp/template-webhook'
 import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
+import { classifyConsentReply } from '@/lib/whatsapp/consent'
+import { writeAuditLog } from '@/lib/saas/audit'
 
 // The `after()` callback in POST runs within this route's max duration.
 // Inbound processing can fan out to per-media Meta verification calls, so
@@ -982,6 +984,51 @@ async function processMessage(
   // the webhook dispatch below); `dispatchInboundToAiReply` owns its
   // eligibility gates + try/catch and never throws.
   if (!contentConsumed && !interactiveReplyId && inboundText.trim()) {
+    const consentAction = classifyConsentReply(inboundText)
+    if (consentAction === 'opt_out') {
+      const { error: optErr } = await supabaseAdmin()
+        .from('contacts')
+        .update({
+          consent_status: 'opted_out',
+          opted_out_at: new Date().toISOString(),
+          suppression_reason: `Inbound keyword: ${inboundText.trim().slice(0, 40)}`,
+        })
+        .eq('id', contactRecord.id)
+        .eq('account_id', accountId)
+      if (!optErr) {
+        await writeAuditLog({
+          actorUserId: null,
+          actorAccountId: accountId,
+          targetAccountId: accountId,
+          action: 'contact.opted_out',
+          resourceType: 'contact',
+          resourceId: contactRecord.id,
+          metadata: { keyword: inboundText.trim().slice(0, 40) },
+        })
+      }
+    } else if (consentAction === 'opt_in') {
+      const { error: optErr } = await supabaseAdmin()
+        .from('contacts')
+        .update({
+          consent_status: 'opted_in',
+          opted_out_at: null,
+          suppression_reason: null,
+        })
+        .eq('id', contactRecord.id)
+        .eq('account_id', accountId)
+      if (!optErr) {
+        await writeAuditLog({
+          actorUserId: null,
+          actorAccountId: accountId,
+          targetAccountId: accountId,
+          action: 'contact.opted_in',
+          resourceType: 'contact',
+          resourceId: contactRecord.id,
+          metadata: { keyword: inboundText.trim().slice(0, 40) },
+        })
+      }
+    }
+
     await dispatchInboundToAiReply({
       accountId,
       conversationId: conversation.id,

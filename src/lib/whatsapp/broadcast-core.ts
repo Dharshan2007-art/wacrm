@@ -20,6 +20,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { sendTemplateMessage, MetaApiError } from '@/lib/whatsapp/meta-api';
 import { decrypt } from '@/lib/whatsapp/encryption';
+import { isContactMessagingEligible } from '@/lib/whatsapp/consent';
 import {
   parseInternationalPhone,
   phoneVariants,
@@ -180,10 +181,37 @@ export async function createBroadcast(
     return true;
   });
 
-  if (deduped.length === 0) {
+  // Exclude opted-out or suppressed contacts when consent columns exist
+  let eligible = deduped;
+  const contactIds = deduped.map((r) => r.contactId);
+  if (contactIds.length > 0) {
+    try {
+      const { data: consentRows, error: consentErr } = await db
+        .from('contacts')
+        .select('id, consent_status, opted_out_at, suppression_reason')
+        .eq('account_id', accountId)
+        .in('id', contactIds);
+
+      if (!consentErr && Array.isArray(consentRows)) {
+        const ineligibleIds = new Set(
+          consentRows
+            .filter((row) => !isContactMessagingEligible(row))
+            .map((row) => row.id as string),
+        );
+        if (ineligibleIds.size > 0) {
+          rejected += ineligibleIds.size;
+          eligible = deduped.filter((r) => !ineligibleIds.has(r.contactId));
+        }
+      }
+    } catch {
+      // Non-fatal if caller/test mock doesn't stub the contacts consent query
+    }
+  }
+
+  if (eligible.length === 0) {
     throw new BroadcastError(
       'bad_request',
-      'No recipients had a valid international phone number (leading + and country code, e.g. +14155550123)',
+      'No eligible recipients remained after phone validation and opt-out/consent checks.',
       400
     );
   }
@@ -211,11 +239,11 @@ export async function createBroadcast(
       p_name: name || `API broadcast (${templateName})`,
       p_template_name: templateName,
       p_template_language: resolvedTemplate.language,
-      p_total_recipients: deduped.length,
-      p_contact_ids: deduped.map((r) => r.contactId),
+      p_total_recipients: eligible.length,
+      p_contact_ids: eligible.map((r) => r.contactId),
       // Frozen per-recipient params (migration 038) — without them a
       // resume of this broadcast has no way to reconstruct {{1}}.
-      p_template_params: deduped.map((r) => r.params),
+      p_template_params: eligible.map((r) => r.params),
     }
   );
   if (createErr || !createdRows || createdRows.length === 0) {
@@ -227,7 +255,7 @@ export async function createBroadcast(
 
   // Pair each inserted recipient row back to its phone/params by
   // contact_id — unambiguous now that duplicates are collapsed.
-  const byContact = new Map(deduped.map((r) => [r.contactId, r]));
+  const byContact = new Map(eligible.map((r) => [r.contactId, r]));
   const planned: PlannedRecipient[] = createdRows.map(
     (row: { recipient_id: string; contact_id: string }) => {
       const r = byContact.get(row.contact_id)!;

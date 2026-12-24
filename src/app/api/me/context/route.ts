@@ -15,6 +15,7 @@ export async function GET() {
       accountId: ctx.accountId,
       accountName: ctx.account.name,
       accountRole: ctx.role,
+      businessRole: ctx.businessRole,
       saasRole: ctx.saasRole,
       isSuperAdmin: ctx.isSuperAdmin,
       superAdminConfigured: superAdminConfig.configured,

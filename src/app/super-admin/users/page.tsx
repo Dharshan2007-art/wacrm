@@ -93,7 +93,9 @@ export default function SuperAdminAddUserPage() {
   const [inviteFullName, setInviteFullName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteMobile, setInviteMobile] = useState("");
-  const [inviteRole, setInviteRole] = useState<"admin" | "operator">("operator");
+  const [inviteRole, setInviteRole] = useState<
+    "admin" | "user1" | "user2" | "user3" | "user4" | "user5"
+  >("user1");
   const [inviteAccountId, setInviteAccountId] = useState("");
   const [inviteLocation, setInviteLocation] = useState("");
   const [savedPolicies, setSavedPolicies] = useState<PolicyOption[]>([]);
@@ -537,14 +539,23 @@ export default function SuperAdminAddUserPage() {
               </Label>
               <Select
                 value={inviteRole}
-                onValueChange={(v) => v && setInviteRole(v as "admin" | "operator")}
+                onValueChange={(v) =>
+                  v &&
+                  setInviteRole(
+                    v as "admin" | "user1" | "user2" | "user3" | "user4" | "user5",
+                  )
+                }
               >
                 <SelectTrigger className="h-9 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="admin">Admin</SelectItem>
-                  <SelectItem value="operator">Operator</SelectItem>
+                  <SelectItem value="user1">User1</SelectItem>
+                  <SelectItem value="user2">User2</SelectItem>
+                  <SelectItem value="user3">User3</SelectItem>
+                  <SelectItem value="user4">User4</SelectItem>
+                  <SelectItem value="user5">User5</SelectItem>
                 </SelectContent>
               </Select>
             </div>

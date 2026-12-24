@@ -12,7 +12,15 @@ import {
 } from "@/lib/auth/account";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isBusinessAdminRole, isOperatorRole, toSaasRole, type SaasRole } from "./roles";
+import {
+  isBusinessAdminRole,
+  isOperatorRole,
+  normalizeBusinessRole,
+  ROLE_DEFAULT_PERMISSIONS,
+  toSaasRole,
+  type BusinessRole,
+  type SaasRole,
+} from "./roles";
 import {
   ALL_PERMISSIONS,
   fallbackPermissionsForRole,
@@ -24,6 +32,7 @@ import { enforceSubscriptionEntitlement } from "./subscription-access";
 
 export interface SaasAuthContext extends AccountContext {
   saasRole: SaasRole;
+  businessRole?: BusinessRole;
   isSuperAdmin: boolean;
   permissions: PermissionKey[];
   accountStatus: string;
@@ -35,8 +44,9 @@ async function loadMemberPermissions(
   accountId: string,
   userId: string,
   role: AccountContext["role"],
+  businessRole: BusinessRole,
 ): Promise<PermissionKey[]> {
-  // Check explicit saved permission_policies first (applies to Admin and Operator when configured)
+  // Precedence 1: Explicit user-specific policy in `permission_policies`
   const { data: policyRow, error: policyErr } = await supabase
     .from("permission_policies")
     .select("permissions, status")
@@ -48,45 +58,47 @@ async function loadMemberPermissions(
     if (policyRow.status === "inactive") {
       return [];
     }
-    const policyKeys = Array.isArray(policyRow.permissions)
-      ? policyRow.permissions.filter((k): k is PermissionKey => typeof k === "string" && isPermissionKey(k))
+    return Array.isArray(policyRow.permissions)
+      ? policyRow.permissions.filter(
+          (k): k is PermissionKey => typeof k === "string" && isPermissionKey(k),
+        )
       : [];
-    return policyKeys;
   }
 
-  if (isBusinessAdminRole(role)) return [...ALL_PERMISSIONS];
-
+  // Precedence 2: Legacy per-member grants in `member_permissions`
   const { data, error } = await supabase
     .from("member_permissions")
     .select("permission_key")
     .eq("account_id", accountId)
     .eq("user_id", userId);
 
-  if (error) {
-    // Table may not exist yet on a DB that hasn't applied 071 —
-    // fall back to role defaults rather than locking everyone out.
-    console.warn("[authz] member_permissions load failed:", error.message);
-    return fallbackPermissionsForRole(role);
+  if (!error && Array.isArray(data) && data.length > 0) {
+    const keys = data
+      .map((r) => r.permission_key as string)
+      .filter(isPermissionKey);
+    if (keys.length > 0) return keys;
   }
 
-  const keys = (data ?? [])
-    .map((r) => r.permission_key as string)
-    .filter(isPermissionKey);
-
-  if (keys.length === 0) {
-    return fallbackPermissionsForRole(role);
+  // Precedence 3: Role-based default permissions for Admin / User1..User5
+  const roleDefaults = ROLE_DEFAULT_PERMISSIONS[businessRole];
+  if (roleDefaults && roleDefaults.length > 0) {
+    return [...roleDefaults];
   }
-  return keys;
+
+  if (isBusinessAdminRole(role)) return [...ALL_PERMISSIONS];
+  return fallbackPermissionsForRole(role);
 }
 
 export async function getSaasAuthContext(): Promise<SaasAuthContext> {
   const ctx = await getCurrentAccount();
   if (!ctx.supabase || typeof ctx.supabase.from !== "function") {
     const fallbackRole = ctx.role ?? "admin";
+    const fallbackBusinessRole = normalizeBusinessRole(null, fallbackRole);
     return {
       ...ctx,
       role: fallbackRole,
       saasRole: toSaasRole(fallbackRole, false) ?? "admin",
+      businessRole: fallbackBusinessRole,
       isSuperAdmin: false,
       permissions: fallbackPermissionsForRole(fallbackRole),
       accountStatus: "active",
@@ -101,20 +113,33 @@ export async function getSaasAuthContext(): Promise<SaasAuthContext> {
     .eq("id", ctx.accountId)
     .maybeSingle();
 
-  const { data: profileRow } = await ctx.supabase
+  let profileRow: { is_active?: boolean; business_role?: string | null } | null = null;
+  const profAttempt = await ctx.supabase
     .from("profiles")
-    .select("is_active")
+    .select("is_active, business_role")
     .eq("user_id", ctx.userId)
     .maybeSingle();
+  if (profAttempt.error) {
+    const fallbackProf = await ctx.supabase
+      .from("profiles")
+      .select("is_active")
+      .eq("user_id", ctx.userId)
+      .maybeSingle();
+    profileRow = fallbackProf.data;
+  } else {
+    profileRow = profAttempt.data;
+  }
 
   const memberActive = profileRow?.is_active !== false;
   const accountStatus = (accountRow?.status as string) ?? "active";
+  const businessRole = normalizeBusinessRole(profileRow?.business_role, ctx.role);
 
   const permissions = await loadMemberPermissions(
     ctx.supabase,
     ctx.accountId,
     ctx.userId,
     ctx.role,
+    businessRole,
   );
 
   const saasRole = toSaasRole(ctx.role, isSuperAdmin);
@@ -125,6 +150,7 @@ export async function getSaasAuthContext(): Promise<SaasAuthContext> {
   return {
     ...ctx,
     saasRole,
+    businessRole,
     isSuperAdmin,
     permissions,
     accountStatus,
