@@ -51,6 +51,7 @@ export async function PATCH(
     const body = (await request.json().catch(() => null)) as {
       role?: unknown;
       is_active?: unknown;
+      resetToDefaults?: unknown;
     } | null;
 
     const { data: member, error: loadErr } = await admin
@@ -100,32 +101,52 @@ export async function PATCH(
         metadata.toRole = rawRole;
 
         if (member.account_id) {
-          const defaults = ROLE_DEFAULT_PERMISSIONS[rawRole];
-          await admin.from("permission_policies").upsert(
-            {
-              account_id: member.account_id,
-              user_id: userId,
-              role: rawRole,
-              permissions: defaults,
-              status: "active",
-              updated_by: actorId,
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: "account_id,user_id" },
-          );
-          await admin
-            .from("member_permissions")
-            .delete()
+          // Preserve explicit user-specific overrides if a policy already exists;
+          // only update the policy's role label unless resetToDefaults is requested.
+          const { data: existingPolicy } = await admin
+            .from("permission_policies")
+            .select("id, permissions")
             .eq("account_id", member.account_id)
-            .eq("user_id", userId);
-          await admin.from("member_permissions").insert(
-            defaults.map((permission_key) => ({
-              account_id: member.account_id,
-              user_id: userId,
-              permission_key,
-              granted_by: actorId,
-            })),
-          );
+            .eq("user_id", userId)
+            .maybeSingle();
+
+          if (existingPolicy && body?.resetToDefaults !== true) {
+            await admin
+              .from("permission_policies")
+              .update({
+                role: rawRole,
+                updated_by: actorId,
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", existingPolicy.id);
+          } else {
+            const defaults = ROLE_DEFAULT_PERMISSIONS[rawRole];
+            await admin.from("permission_policies").upsert(
+              {
+                account_id: member.account_id,
+                user_id: userId,
+                role: rawRole,
+                permissions: defaults,
+                status: "active",
+                updated_by: actorId,
+                updated_at: new Date().toISOString(),
+              },
+              { onConflict: "account_id,user_id" },
+            );
+            await admin
+              .from("member_permissions")
+              .delete()
+              .eq("account_id", member.account_id)
+              .eq("user_id", userId);
+            await admin.from("member_permissions").insert(
+              defaults.map((permission_key) => ({
+                account_id: member.account_id,
+                user_id: userId,
+                permission_key,
+                granted_by: actorId,
+              })),
+            );
+          }
         }
       } else {
         const role = rawRole as AccountRole | string;

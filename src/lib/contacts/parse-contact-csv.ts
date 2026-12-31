@@ -46,6 +46,62 @@ export interface ParseContactCsvResult {
   hasCompanyColumn: boolean;
 }
 
+const PHONE_HEADERS = new Set([
+  'phone',
+  'phone number',
+  'phone_number',
+  'phonenumber',
+  'mobile',
+  'mobile number',
+  'mobile_number',
+  'mobilenumber',
+  'whatsapp',
+  'whatsapp number',
+  'whatsapp_number',
+  'whatsappnumber',
+  'contact number',
+  'contact_number',
+  'contactnumber',
+  'telephone',
+  'tel',
+]);
+
+const NAME_HEADERS = new Set([
+  'name',
+  'full name',
+  'full_name',
+  'fullname',
+  'contact name',
+  'contact_name',
+  'customer name',
+  'customer_name',
+]);
+
+const EMAIL_HEADERS = new Set([
+  'email',
+  'email address',
+  'email_address',
+  'e-mail',
+]);
+
+const COMPANY_HEADERS = new Set([
+  'company',
+  'company name',
+  'company_name',
+  'organization',
+  'business',
+]);
+
+const TAGS_HEADERS = new Set(['tags', 'tag', 'labels', 'label']);
+
+function findHeaderIndex(headers: string[], candidates: Set<string>): number {
+  for (let i = 0; i < headers.length; i++) {
+    const normalized = headers[i].replace(/\s+/g, ' ').trim();
+    if (candidates.has(normalized)) return i;
+  }
+  return -1;
+}
+
 export function parseContactCsv(text: string): ParseContactCsvResult {
   // Excel's "CSV UTF-8" starts with a byte-order mark, which would make the
   // first header "\ufeffphone" and hide the phone column.
@@ -64,7 +120,7 @@ export function parseContactCsv(text: string): ParseContactCsvResult {
     h.trim().toLowerCase().replace(/["']/g, '')
   );
 
-  const phoneIdx = headers.indexOf('phone');
+  const phoneIdx = findHeaderIndex(headers, PHONE_HEADERS);
   if (phoneIdx === -1) {
     return {
       rows: [],
@@ -74,10 +130,10 @@ export function parseContactCsv(text: string): ParseContactCsvResult {
     };
   }
 
-  const nameIdx = headers.indexOf('name');
-  const emailIdx = headers.indexOf('email');
-  const companyIdx = headers.indexOf('company');
-  const tagsIdx = headers.indexOf('tags');
+  const nameIdx = findHeaderIndex(headers, NAME_HEADERS);
+  const emailIdx = findHeaderIndex(headers, EMAIL_HEADERS);
+  const companyIdx = findHeaderIndex(headers, COMPANY_HEADERS);
+  const tagsIdx = findHeaderIndex(headers, TAGS_HEADERS);
 
   const rows: ParsedContactRow[] = [];
 

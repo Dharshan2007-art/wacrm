@@ -24,7 +24,7 @@ export async function GET(request: Request) {
     let query = admin
       .from("permission_policies")
       .select(
-        "id, account_id, user_id, role, permissions, status, created_at, updated_at, accounts(name), profiles!permission_policies_user_id_fkey(full_name, email)",
+        "id, account_id, user_id, role, permissions, status, created_at, updated_at, accounts(name)",
       )
       .order("updated_at", { ascending: false });
 
@@ -35,8 +35,16 @@ export async function GET(request: Request) {
     const { data, error } = await query;
 
     if (error) {
-      // Graceful fallback when 076 migration is not yet applied
-      if (error.message?.includes("permission_policies")) {
+      // Only flag migrationRequired when the table itself does not exist
+      const msg = error.message ?? "";
+      const code = (error as { code?: string }).code ?? "";
+      if (
+        code === "42P01" ||
+        code === "PGRST205" ||
+        /relation .*permission_policies.* does not exist|could not find the table .*permission_policies/i.test(
+          msg,
+        )
+      ) {
         return NextResponse.json({
           policies: [],
           total: 0,
@@ -52,13 +60,32 @@ export async function GET(request: Request) {
       );
     }
 
-    const rows = (data ?? []).map((row) => {
+    const rawRows = data ?? [];
+    const userIds = Array.from(
+      new Set(rawRows.map((r) => r.user_id as string).filter(Boolean)),
+    );
+    const profilesByUserId = new Map<
+      string,
+      { full_name: string | null; email: string | null }
+    >();
+    if (userIds.length > 0) {
+      const { data: profileRows } = await admin
+        .from("profiles")
+        .select("user_id, full_name, email")
+        .in("user_id", userIds);
+      for (const p of profileRows ?? []) {
+        profilesByUserId.set(p.user_id as string, {
+          full_name: (p.full_name as string | null) ?? null,
+          email: (p.email as string | null) ?? null,
+        });
+      }
+    }
+
+    const rows = rawRows.map((row) => {
       const accountObj = Array.isArray(row.accounts)
         ? row.accounts[0]
         : (row.accounts as { name?: string } | null);
-      const profileObj = Array.isArray(row.profiles)
-        ? row.profiles[0]
-        : (row.profiles as { full_name?: string | null; email?: string | null } | null);
+      const profileObj = profilesByUserId.get(row.user_id as string) ?? null;
 
       return {
         id: row.id as string,

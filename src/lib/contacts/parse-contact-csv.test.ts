@@ -25,6 +25,32 @@ describe('parseTagCell', () => {
 });
 
 describe('parseContactCsv', () => {
+  it.each([
+    'Phone Number',
+    'Mobile',
+    'Mobile Number',
+    'WhatsApp Number',
+    'WhatsApp',
+    'Contact Number',
+    'telephone',
+    'phone_number',
+    'mobile_number',
+    'whatsapp_number',
+  ])('automatically detects "%s" as the phone column', (header) => {
+    const csv = `${header},Full Name,Email Address\n+15551234567,Alice,alice@example.com`;
+    const result = parseContactCsv(csv);
+    expect(result.hasPhoneColumn).toBe(true);
+    expect(result.rows).toEqual([
+      {
+        phone: '+15551234567',
+        name: 'Alice',
+        email: 'alice@example.com',
+        company: undefined,
+        tagNames: [],
+      },
+    ]);
+  });
+
   it('parses optional tags column', () => {
     const csv = `phone,name,tags
 +15551234567,Alice,"VIP, Lead"

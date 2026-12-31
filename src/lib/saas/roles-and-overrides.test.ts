@@ -61,4 +61,13 @@ describe("6 business user roles (Admin, User1-User5)", () => {
     expect(shell).toContain("Audit Logs");
     expect(shell).toContain("Platform Settings");
   });
+
+  it("queries permission_policies without PostgREST profiles FK hint", () => {
+    const policiesRoute = readFileSync(
+      join(process.cwd(), "src", "app", "api", "super-admin", "policies", "route.ts"),
+      "utf8",
+    );
+    expect(policiesRoute).not.toContain("profiles!permission_policies_user_id_fkey");
+    expect(policiesRoute).toContain('code === "42P01"');
+  });
 });

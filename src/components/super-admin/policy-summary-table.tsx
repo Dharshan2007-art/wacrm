@@ -149,7 +149,10 @@ export function PolicySummaryTable({
             Policy Summary
           </h3>
           <p className="text-xs text-muted-foreground">
-            Saved policies: <span className="font-semibold text-foreground">{total}</span>
+            Saved policies:{" "}
+            <span className="font-semibold text-foreground">
+              {error ? "Unavailable" : total}
+            </span>
             {typeof selectedCount === "number" ? (
               <>
                 {" "}
