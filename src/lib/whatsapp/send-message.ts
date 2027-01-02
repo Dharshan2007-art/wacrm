@@ -45,6 +45,8 @@ import {
 import { resolveContactSendTarget } from '@/lib/whatsapp/wa-identity';
 import { applyPendingMessageStatuses } from '@/lib/whatsapp/message-status-sync';
 import { loadWhatsAppConfigForAccount } from '@/lib/whatsapp/account-config';
+import { isContactMessagingEligible } from '@/lib/whatsapp/consent';
+import { getCustomerServiceWindowState } from '@/lib/whatsapp/window';
 import type { MessageTemplate } from '@/types';
 import {
   resolveTemplateRow,
@@ -241,6 +243,42 @@ export async function sendMessageToConversation(
 
   const contact = conversation.contact;
 
+  if (contact && !isContactMessagingEligible(contact)) {
+    throw new SendMessageError(
+      'contact_opted_out',
+      'Cannot send message: this contact has opted out of WhatsApp messages.',
+      403
+    );
+  }
+
+  // Enforce WhatsApp's 24-hour customer service window server-side for
+  // all non-template messages (text, media, interactive).
+  if (messageType !== 'template') {
+    const { data: lastCustomerMsg, error: windowErr } = await db
+      .from('messages')
+      .select('created_at')
+      .eq('conversation_id', conversationId)
+      .eq('sender_type', 'customer')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (!windowErr) {
+      const windowState = getCustomerServiceWindowState(
+        lastCustomerMsg?.created_at
+      );
+      if (!windowState.isOpen) {
+        throw new SendMessageError(
+          'window_expired',
+          windowState.reason === 'no_customer_message'
+            ? 'Customer has not messaged yet. Send an approved WhatsApp template to start the conversation.'
+            : 'The 24-hour customer service window has expired. Send an approved WhatsApp template message instead.',
+          400
+        );
+      }
+    }
+  }
+
   // A contact is addressable by phone number OR by business-scoped user
   // ID. Meta withholds the phone number for a customer who has adopted
   // a WhatsApp username, so those contacts carry only a BSUID and are
@@ -366,6 +404,16 @@ export async function sendMessageToConversation(
     }
     templateRow = resolved.row;
     sendLanguage = resolved.language;
+    if (
+      templateRow?.status &&
+      String(templateRow.status).toUpperCase() !== 'APPROVED'
+    ) {
+      throw new SendMessageError(
+        'template_not_approved',
+        'Only approved WhatsApp templates can be sent.',
+        400
+      );
+    }
   }
 
   const attempt = async (phone: string): Promise<string> => {

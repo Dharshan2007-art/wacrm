@@ -28,7 +28,12 @@ import {
   PanelRightOpen,
   PanelRightClose,
 } from "lucide-react";
-import { format, isToday, isYesterday, differenceInHours } from "date-fns";
+import { format, isToday, isYesterday } from "date-fns";
+import {
+  formatWindowRemaining,
+  getCustomerServiceWindowState,
+} from "@/lib/whatsapp/window";
+import { isContactMessagingEligible } from "@/lib/whatsapp/consent";
 import { useLocale, useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -294,7 +299,11 @@ export function MessageThread({
 
   // 24-hour session timer
   const sessionInfo = useMemo(() => {
-    if (!messages.length) return { expired: false, remaining: "" };
+    if (!messages.length) {
+      return loading
+        ? { expired: false, remaining: "" }
+        : { expired: true, remaining: tTimer("noCustomerMessages") };
+    }
 
     // Find last customer message
     const lastCustomerMsg = [...messages]
@@ -303,21 +312,18 @@ export function MessageThread({
 
     if (!lastCustomerMsg) return { expired: true, remaining: tTimer("noCustomerMessages") };
 
-    const hoursSince = differenceInHours(new Date(), new Date(lastCustomerMsg.created_at));
-    const expired = hoursSince >= 24;
-
-    if (expired) {
+    const windowState = getCustomerServiceWindowState(lastCustomerMsg.created_at);
+    if (!windowState.isOpen) {
       return { expired: true, remaining: tTimer("expired") };
     }
 
-    const hoursLeft = 24 - hoursSince;
-    const remaining =
-      hoursLeft >= 1
-        ? tTimer("xhRemaining", { hours: Math.floor(hoursLeft) })
-        : tTimer("xmRemaining", { minutes: Math.floor(hoursLeft * 60) });
+    return {
+      expired: false,
+      remaining: formatWindowRemaining(windowState.remainingMs),
+    };
+  }, [loading, messages, tTimer]);
 
-    return { expired, remaining };
-  }, [messages, tTimer]);
+  const contactOptedOut = contact ? !isContactMessagingEligible(contact) : false;
 
   // Store latest callback in a ref so fetchMessages doesn't need to
   // depend on `onMessagesLoaded` — otherwise parent re-renders cause
@@ -1299,6 +1305,8 @@ export function MessageThread({
       <MessageComposer
         conversationId={conversation.id}
         sessionExpired={sessionInfo.expired}
+        sessionRemaining={sessionInfo.remaining}
+        optedOut={contactOptedOut}
         onSend={handleSend}
         onSendMedia={handleSendMedia}
         onSendInteractive={handleSendInteractive}

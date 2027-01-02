@@ -219,7 +219,8 @@ interface CapturedWrites {
 function sendPathDb(
   templateRows: unknown[],
   captured: CapturedWrites,
-  contact: Record<string, unknown> = { id: 'ct-1', phone: '+15551234567' }
+  contact: Record<string, unknown> = { id: 'ct-1', phone: '+15551234567' },
+  lastCustomerMessageAt: string | null = new Date().toISOString()
 ): SupabaseClient {
   const conversation = {
     id: 'cv-1',
@@ -236,6 +237,8 @@ function sendPathDb(
       const builder: Record<string, unknown> = {
         select: () => builder,
         eq: () => builder,
+        order: () => builder,
+        limit: () => builder,
         insert: (row: Record<string, unknown>) => {
           if (table === 'messages') captured.message = row;
           return builder;
@@ -244,7 +247,12 @@ function sendPathDb(
           if (table === 'conversations') captured.conversation = row;
           return builder;
         },
-        maybeSingle: async () => ({ data: null, error: null }),
+        maybeSingle: async () => {
+          if (table === 'messages' && lastCustomerMessageAt) {
+            return { data: { created_at: lastCustomerMessageAt }, error: null };
+          }
+          return { data: null, error: null };
+        },
         single: async () => {
           if (table === 'conversations') {
             return { data: conversation, error: null };
@@ -535,5 +543,79 @@ describe('sendMessageToConversation — statuses that beat the insert', () => {
       'acct-1',
       'wamid.text'
     );
+  });
+});
+
+describe('sendMessageToConversation — 24-hour window, opt-out, and template approval', () => {
+  it('blocks free-form text when the 24-hour customer service window has expired', async () => {
+    const expiredAt = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
+    await expect(
+      sendMessageToConversation(
+        sendPathDb([], {}, { id: 'ct-1', phone: '+15551234567' }, expiredAt),
+        'acct-1',
+        { conversationId: 'cv-1', messageType: 'text', contentText: 'hi' }
+      )
+    ).rejects.toMatchObject({ code: 'window_expired', status: 400 });
+  });
+
+  it('blocks free-form text when the customer has never sent a message', async () => {
+    await expect(
+      sendMessageToConversation(
+        sendPathDb([], {}, { id: 'ct-1', phone: '+15551234567' }, null),
+        'acct-1',
+        { conversationId: 'cv-1', messageType: 'text', contentText: 'hi' }
+      )
+    ).rejects.toMatchObject({ code: 'window_expired', status: 400 });
+  });
+
+  it('allows approved templates even when the 24-hour window has expired', async () => {
+    const captured: CapturedWrites = {};
+    const approvedRow = { ...TEMPLATE_ROW, status: 'APPROVED' };
+    const result = await sendMessageToConversation(
+      sendPathDb([approvedRow], captured, { id: 'ct-1', phone: '+15551234567' }, null),
+      'acct-1',
+      {
+        conversationId: 'cv-1',
+        messageType: 'template',
+        templateName: 'order_update',
+        templateLanguage: 'en',
+        templateParams: ['#42', 'Friday'],
+      }
+    );
+    expect(result.whatsappMessageId).toBe('wamid.1');
+  });
+
+  it('blocks unapproved templates', async () => {
+    const pendingRow = { ...TEMPLATE_ROW, status: 'PENDING' };
+    await expect(
+      sendMessageToConversation(
+        sendPathDb([pendingRow], {}, { id: 'ct-1', phone: '+15551234567' }, null),
+        'acct-1',
+        {
+          conversationId: 'cv-1',
+          messageType: 'template',
+          templateName: 'order_update',
+          templateLanguage: 'en',
+        }
+      )
+    ).rejects.toMatchObject({ code: 'template_not_approved', status: 400 });
+  });
+
+  it('blocks sending to an opted-out contact', async () => {
+    await expect(
+      sendMessageToConversation(
+        sendPathDb([], {}, {
+          id: 'ct-1',
+          phone: '+15551234567',
+          consent_status: 'opted_out',
+        }),
+        'acct-1',
+        {
+          conversationId: 'cv-1',
+          messageType: 'template',
+          templateName: 'order_update',
+        }
+      )
+    ).rejects.toMatchObject({ code: 'contact_opted_out', status: 403 });
   });
 });

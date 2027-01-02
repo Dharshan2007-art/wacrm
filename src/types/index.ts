@@ -124,6 +124,9 @@ export interface Contact {
   avatar_url?: string;
   referral_source?: ContactReferralSource | null;
   referral_received_at?: string | null;
+  consent_status?: string | null;
+  opted_out_at?: string | null;
+  suppression_reason?: string | null;
   created_at: string;
   updated_at: string;
   /** Hydrated by queries that embed `contact_tags(tags(*))` (e.g. the

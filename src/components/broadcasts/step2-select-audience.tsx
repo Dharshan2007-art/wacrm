@@ -9,7 +9,10 @@ import {
   type CustomFieldFilter,
   type CustomFieldOperator,
 } from '@/lib/broadcast-audience';
-import { parseBroadcastCsv } from '@/lib/broadcast-csv';
+import {
+  parseRecipientFile,
+  type RecipientImportSummary,
+} from '@/lib/broadcast-recipient-import';
 import { CustomField, Tag } from '@/types';
 import { Button } from '@/components/ui/button';
 import { PhoneCountrySelect } from '@/components/contacts/phone-country-select';
@@ -20,11 +23,14 @@ import {
   Filter,
   Upload,
   FileText,
+  FileSpreadsheet,
   Loader2,
   ArrowRight,
   ArrowLeft,
   X,
   Globe,
+  AlertCircle,
+  CheckCircle2,
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
@@ -75,8 +81,8 @@ export function Step2SelectAudience({
     },
     {
       type: 'csv',
-      label: t('selectAudience.method.csv'),
-      description: t('selectAudience.csvDesc'),
+      label: 'Upload File (TXT / CSV / Excel)',
+      description: 'Import recipients from a .txt, .csv, or .xlsx/.xls file',
       icon: Upload,
     },
   ], [t]);
@@ -90,7 +96,15 @@ export function Step2SelectAudience({
   // themselves live on `audience.csvContacts` (owned by the wizard) so
   // they survive stepping forward and back.
   const [pickedCsvName, setPickedCsvName] = useState<string | null>(null);
+  const [pickedFile, setPickedFile] = useState<File | null>(null);
+  const [defaultCountryCode, setDefaultCountryCode] = useState<string | null>(null);
+  const [importBusy, setImportBusy] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importSummary, setImportSummary] = useState<RecipientImportSummary | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
   const csvInputRef = useRef<HTMLInputElement>(null);
+  const txtInputRef = useRef<HTMLInputElement>(null);
+  const excelInputRef = useRef<HTMLInputElement>(null);
 
   const csvCount = audience.csvContacts?.length ?? 0;
   // Only meaningful while the rows it produced are still in play —
@@ -165,37 +179,86 @@ export function Step2SelectAudience({
     fetchEstimatedCount();
   }, [fetchEstimatedCount]);
 
-  async function handleCsvChange(e: React.ChangeEvent<HTMLInputElement>) {
+  const processSelectedFile = useCallback(
+    async (selected: File, countryOverride?: string | null) => {
+      const activeCountry =
+        countryOverride !== undefined ? countryOverride : defaultCountryCode;
+      setImportBusy(true);
+      setImportError(null);
+      setPickedFile(selected);
+      setPickedCsvName(selected.name);
+
+      try {
+        const result = await parseRecipientFile(selected, {
+          defaultCountryCode: activeCountry,
+        });
+
+        if (!result.ok) {
+          if (result.summary) {
+            setImportSummary(result.summary);
+          } else {
+            setImportSummary(null);
+          }
+
+          let msg = t('selectAudience.errorCsvParse');
+          if (result.error === 'empty_file') {
+            msg = 'The selected file is empty.';
+          } else if (result.error === 'unsupported_format') {
+            msg = 'Unsupported file format. Please upload a .txt, .csv, or .xlsx file.';
+          } else if (result.error === 'file_too_large') {
+            msg = 'File exceeds the 10 MB size limit.';
+          } else if (result.error === 'missing_phone_column') {
+            msg = t('selectAudience.errorCsvMissingPhone');
+          } else if (result.error === 'excel_parse_failed') {
+            msg = result.message ?? 'Could not parse Excel workbook.';
+          } else if (
+            result.error === 'no_valid_rows' &&
+            result.summary &&
+            result.summary.missingCountryCodeCount > 0
+          ) {
+            msg = `Found ${result.summary.missingCountryCodeCount} local number(s) without a + country code. Select a Default Country Code below or prefix numbers with +.`;
+          }
+
+          setImportError(msg);
+          toast.error(msg);
+          onUpdate({ ...audience, csvContacts: undefined });
+          return;
+        }
+
+        setImportSummary(result.summary);
+        if (result.summary.invalidCount > 0) {
+          toast.warning(
+            t('selectAudience.csvInvalidPhones', {
+              count: result.summary.invalidCount,
+            }),
+          );
+        }
+        onUpdate({ ...audience, csvContacts: result.summary.contacts });
+      } catch {
+        const msg = 'Failed to read the selected file.';
+        setImportError(msg);
+        setImportSummary(null);
+        toast.error(msg);
+        onUpdate({ ...audience, csvContacts: undefined });
+      } finally {
+        setImportBusy(false);
+      }
+    },
+    [audience, defaultCountryCode, onUpdate, t],
+  );
+
+  async function handleFileInputChange(e: React.ChangeEvent<HTMLInputElement>) {
     const selected = e.target.files?.[0];
     if (!selected) return;
+    await processSelectedFile(selected);
+    e.target.value = '';
+  }
 
-    const result = parseBroadcastCsv(await selected.text());
-
-    if (!result.ok) {
-      toast.error(
-        result.error === 'missing_phone_column'
-          ? t('selectAudience.errorCsvMissingPhone')
-          : t('selectAudience.errorCsvParse'),
-      );
-      // Clear the input so re-picking the same corrected file still
-      // fires `change` (the browser suppresses it for an identical value).
-      e.target.value = '';
-      setPickedCsvName(null);
-      onUpdate({ ...audience, csvContacts: undefined });
-      return;
+  function handleDefaultCountryChange(next: string | null) {
+    setDefaultCountryCode(next);
+    if (pickedFile) {
+      void processSelectedFile(pickedFile, next);
     }
-
-    // Rows without a leading `+` and country code were refused (issue
-    // #586). Say so, or a spreadsheet export that stripped the `+` looks
-    // like a mysteriously smaller audience.
-    if (result.invalid > 0) {
-      toast.warning(
-        t('selectAudience.csvInvalidPhones', { count: result.invalid }),
-      );
-    }
-
-    setPickedCsvName(selected.name);
-    onUpdate({ ...audience, csvContacts: result.contacts });
   }
 
   function toggleTag(tagId: string) {
@@ -377,43 +440,213 @@ export function Step2SelectAudience({
       )}
 
       {audience.type === 'csv' && (
-        <div className="space-y-3 rounded-xl border border-border bg-card/50 p-4">
-          <div>
-            <p className="text-sm font-medium text-foreground">
-              {t('selectAudience.uploadCsv')}
-            </p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {t('selectAudience.csvFormatDesc')}
-            </p>
+        <div className="space-y-4 rounded-xl border border-border bg-card/50 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium text-foreground">
+                Upload Recipients (TXT, CSV, or Excel)
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Supports plain TXT (one per line, comma-separated, or &quot;phone, name&quot;), CSV, and Excel (.xlsx).
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => txtInputRef.current?.click()}
+                disabled={importBusy}
+                className="gap-1.5"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                Upload TXT File
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => csvInputRef.current?.click()}
+                disabled={importBusy}
+                className="gap-1.5"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                Upload CSV File
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => excelInputRef.current?.click()}
+                disabled={importBusy}
+                className="gap-1.5"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                Upload Excel File
+              </Button>
+            </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => csvInputRef.current?.click()}
-            className="group flex w-full flex-col items-center gap-2 rounded-lg border border-dashed border-border bg-muted/40 px-4 py-6 text-center transition-colors hover:border-primary/40 hover:bg-muted/70"
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDragging(false);
+              const dropped = e.dataTransfer.files?.[0];
+              if (dropped) void processSelectedFile(dropped);
+            }}
+            onClick={() => txtInputRef.current?.click()}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                txtInputRef.current?.click();
+              }
+            }}
+            className={`group flex w-full cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed px-4 py-6 text-center transition-colors ${
+              isDragging
+                ? 'border-primary bg-primary/10'
+                : 'border-border bg-muted/40 hover:border-primary/40 hover:bg-muted/70'
+            }`}
           >
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted text-muted-foreground group-hover:text-foreground">
-              {csvFileName ? (
-                <FileText className="h-5 w-5" />
+              {importBusy ? (
+                <Loader2 className="h-5 w-5 animate-spin text-primary" />
+              ) : csvFileName || pickedCsvName ? (
+                <FileText className="h-5 w-5 text-primary" />
               ) : (
                 <Upload className="h-5 w-5" />
               )}
             </div>
-            <p className="text-sm text-foreground">
-              {csvFileName ?? t('selectAudience.uploadCsv')}
+            <p className="text-sm font-medium text-foreground">
+              {importBusy
+                ? 'Processing recipients...'
+                : pickedCsvName ?? 'Drag and drop a .txt, .csv, or .xlsx file here, or click to browse'}
             </p>
-            {csvCount > 0 && (
+            {csvCount > 0 && !importBusy && (
               <p className="text-xs text-primary">
-                {t('selectAudience.csvContactsFound', { count: csvCount })}
+                {csvCount.toLocaleString()} valid recipient(s) ready for broadcast
               </p>
             )}
-          </button>
+          </div>
 
+          <div className="rounded-lg border border-border/80 bg-muted/30 p-3">
+            <p className="text-xs font-medium text-foreground">
+              Default Country Code (for local numbers without +)
+            </p>
+            <p className="mt-0.5 mb-2 text-[11px] text-muted-foreground">
+              International numbers starting with + always keep their own country code.
+            </p>
+            <PhoneCountrySelect
+              value={defaultCountryCode}
+              onChange={handleDefaultCountryChange}
+              className="w-full bg-background sm:w-72"
+            />
+          </div>
+
+          {importError && (
+            <div className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-700 dark:text-red-300">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{importError}</span>
+            </div>
+          )}
+
+          {importSummary && (
+            <div className="space-y-3 rounded-lg border border-border bg-background/60 p-3">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                <CheckCircle2 className="h-4 w-4 text-primary" />
+                Import Summary
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                <div className="rounded-md bg-muted/50 px-2.5 py-2">
+                  <p className="text-[11px] text-muted-foreground">Total detected</p>
+                  <p className="text-sm font-semibold text-foreground">
+                    {importSummary.totalEntries.toLocaleString()}
+                  </p>
+                </div>
+                <div className="rounded-md bg-emerald-500/10 px-2.5 py-2">
+                  <p className="text-[11px] text-emerald-700 dark:text-emerald-300">Valid numbers</p>
+                  <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                    {importSummary.validCount.toLocaleString()}
+                  </p>
+                </div>
+                <div className="rounded-md bg-amber-500/10 px-2.5 py-2">
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300">Invalid</p>
+                  <p className="text-sm font-semibold text-amber-700 dark:text-amber-300">
+                    {importSummary.invalidCount.toLocaleString()}
+                  </p>
+                </div>
+                <div className="rounded-md bg-muted/50 px-2.5 py-2">
+                  <p className="text-[11px] text-muted-foreground">Duplicates removed</p>
+                  <p className="text-sm font-semibold text-foreground">
+                    {importSummary.duplicateCount.toLocaleString()}
+                  </p>
+                </div>
+                <div className="rounded-md bg-primary/10 px-2.5 py-2">
+                  <p className="text-[11px] text-primary">Ready to send</p>
+                  <p className="text-sm font-semibold text-primary">
+                    {importSummary.validCount.toLocaleString()}
+                  </p>
+                </div>
+              </div>
+
+              {importSummary.contacts.length > 0 && (
+                <div>
+                  <p className="mb-1.5 text-xs font-medium text-muted-foreground">
+                    Recipient Preview (showing {Math.min(10, importSummary.contacts.length)} of{' '}
+                    {importSummary.contacts.length.toLocaleString()})
+                  </p>
+                  <div className="max-h-48 overflow-y-auto rounded-md border border-border">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-muted/60 text-muted-foreground">
+                        <tr>
+                          <th className="px-3 py-1.5 font-medium">#</th>
+                          <th className="px-3 py-1.5 font-medium">Phone Number</th>
+                          <th className="px-3 py-1.5 font-medium">Name</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {importSummary.contacts.slice(0, 10).map((c, idx) => (
+                          <tr key={`${c.phone}-${idx}`}>
+                            <td className="px-3 py-1.5 text-muted-foreground">{idx + 1}</td>
+                            <td className="px-3 py-1.5 font-mono text-foreground">{c.phone}</td>
+                            <td className="px-3 py-1.5 text-muted-foreground">
+                              {c.name || '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <input
+            ref={txtInputRef}
+            type="file"
+            accept=".txt,text/plain,.csv,text/csv,.xlsx,.xls"
+            onChange={handleFileInputChange}
+            className="hidden"
+          />
           <input
             ref={csvInputRef}
             type="file"
             accept=".csv,text/csv"
-            onChange={handleCsvChange}
+            onChange={handleFileInputChange}
+            className="hidden"
+          />
+          <input
+            ref={excelInputRef}
+            type="file"
+            accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+            onChange={handleFileInputChange}
             className="hidden"
           />
         </div>

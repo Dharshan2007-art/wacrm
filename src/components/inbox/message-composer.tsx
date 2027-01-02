@@ -14,6 +14,7 @@ import {
   Image as ImageIcon,
   Video,
   FileText,
+  FileAudio,
   Mic,
   Square,
   X,
@@ -22,6 +23,8 @@ import {
   Plus,
   MessageSquareDashed,
   Zap,
+  Clock,
+  Ban,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GatedButton } from "@/components/ui/gated-button";
@@ -93,11 +96,12 @@ interface ReplyDraft {
 // the file picker so unsupported files are rejected before upload rather
 // than failing with a confusing Storage error. Audio has no picker — it's
 // captured via the recorder.
-const PICKER_ACCEPT: Record<"image" | "video" | "document", string> = {
+const PICKER_ACCEPT: Record<"image" | "video" | "document" | "audio", string> = {
   image: "image/png,image/jpeg,image/webp",
   video: "video/mp4,video/3gpp",
   document:
     "application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain",
+  audio: "audio/mpeg,audio/mp4,audio/ogg,audio/aac,audio/amr",
 };
 
 interface MediaDraft {
@@ -112,6 +116,8 @@ interface MediaDraft {
 interface MessageComposerProps {
   conversationId: string;
   sessionExpired: boolean;
+  sessionRemaining?: string;
+  optedOut?: boolean;
   onSend: (text: string, replyToId?: string) => void | Promise<void>;
   onSendMedia: (payload: SendMediaPayload) => void | Promise<void>;
   onSendInteractive: (
@@ -137,6 +143,8 @@ const OPUS_ENCODER_PATH = "/opus/encoderWorker.min.js";
 export function MessageComposer({
   conversationId,
   sessionExpired,
+  sessionRemaining,
+  optedOut = false,
   onSend,
   onSendMedia,
   onSendInteractive,
@@ -181,6 +189,7 @@ export function MessageComposer({
   const imageInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const documentInputRef = useRef<HTMLInputElement>(null);
+  const audioInputRef = useRef<HTMLInputElement>(null);
   // Mirror of `draft` for the unmount cleanup, which can't read render
   // state. Kept in sync below so navigating away with a staged-but-unsent
   // attachment GCs the orphaned object.
@@ -207,7 +216,7 @@ export function MessageComposer({
   // For solo users this is always true — single-owner accounts pass
   // every capability — so the disabled branch is a no-op there.
   const canSend = useCan("send-messages");
-  const readOnly = !canSend;
+  const readOnly = !canSend || optedOut;
   // Media (like free-form text) is only allowed inside the 24h window.
   const inputsDisabled = readOnly || sessionExpired;
 
@@ -443,7 +452,7 @@ export function MessageComposer({
   );
 
   const handlePicked = useCallback(
-    (kind: "image" | "video" | "document", file: File | undefined) => {
+    (kind: "image" | "video" | "document" | "audio", file: File | undefined) => {
       if (file) void stageUpload(kind, file);
     },
     [stageUpload],
@@ -584,7 +593,15 @@ export function MessageComposer({
           />
         </div>
       )}
-      {sessionExpired && (
+      {optedOut && (
+        <div className="mb-2 flex items-center gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300">
+          <Ban className="h-3.5 w-3.5 shrink-0" />
+          <span>
+            This contact has opted out (STOP / UNSUBSCRIBE). Outbound WhatsApp messages are blocked.
+          </span>
+        </div>
+      )}
+      {!optedOut && sessionExpired && (
         <div className="mb-2 flex items-center justify-between rounded-lg bg-amber-500/10 px-3 py-2">
           <p className="text-xs text-amber-800 dark:text-amber-400">
             {t("sessionExpiredHint")}
@@ -598,6 +615,28 @@ export function MessageComposer({
             <LayoutTemplate className="mr-1 h-3 w-3" />
             {t("templates")}
           </Button>
+        </div>
+      )}
+      {!optedOut && !sessionExpired && sessionRemaining && (
+        <div className="mb-2 flex items-center justify-between rounded-lg bg-emerald-500/10 px-3 py-1.5 text-[11px] text-emerald-700 dark:text-emerald-300">
+          <span className="flex items-center gap-1.5 font-medium">
+            <Clock className="h-3 w-3 shrink-0" />
+            24h customer service window open · {sessionRemaining} remaining
+          </span>
+          <span className="text-emerald-600/80 dark:text-emerald-400/80">
+            Free-form &amp; media replies enabled
+          </span>
+        </div>
+      )}
+      {busy && (
+        <div className="mb-2 space-y-1 rounded-lg border border-border bg-muted/40 px-3 py-2">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+            <span>Uploading attachment to secure media storage…</span>
+          </div>
+          <div className="h-1 w-full overflow-hidden rounded-full bg-muted">
+            <div className="h-full w-2/3 animate-pulse rounded-full bg-primary" />
+          </div>
         </div>
       )}
 
@@ -629,6 +668,16 @@ export function MessageComposer({
         className="hidden"
         onChange={(e) => {
           handlePicked("document", e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={audioInputRef}
+        type="file"
+        accept={PICKER_ACCEPT.audio}
+        className="hidden"
+        onChange={(e) => {
+          handlePicked("audio", e.target.files?.[0]);
           e.target.value = "";
         }}
       />
@@ -703,6 +752,10 @@ export function MessageComposer({
               <DropdownMenuItem onClick={() => documentInputRef.current?.click()}>
                 <FileText className="mr-2 h-4 w-4" />
                 {t("document")}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => audioInputRef.current?.click()}>
+                <FileAudio className="mr-2 h-4 w-4" />
+                Audio file
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => void startRecording()}>
                 <Mic className="mr-2 h-4 w-4" />
